@@ -635,7 +635,7 @@ code:empty { display: none; }
 .cc-tooltip.show { opacity: 1; }
 
 /* ---------- 15. Vistas puntuales ---------- */
-#view-jira, #jira-detail-modal, #jira-views-modal { --jira-cat-progress: var(--info); --jira-text-faint: var(--text-faint); }
+#view-jira, #jira-detail-modal, #jira-views-modal, #jira-lightbox { --jira-cat-progress: var(--info); --jira-text-faint: var(--text-faint); }
 .jira-card { clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%); }
 .jira-card:hover { border-color: var(--primary); border-left-color: var(--jira-card-cat); }
 .jira-switch-track::after { border-radius: 0; }

@@ -1,11 +1,19 @@
 'use strict';
 
 const path = require('path');
-const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, protocol } = require('electron');
 const ipcHandlers = require('./ipcHandlers');
 const environment = require('../services/environmentService');
 const elevation = require('../utils/elevation');
 const logger = require('../utils/logger');
+const jira = require('../services/jiraService');
+
+// Adjuntos de Jira (imagenes/videos) bajo demanda: el renderer pide
+// jira-att://content/<id> o jira-att://thumb/<id> y main los trae de Jira con el
+// token (que nunca llega al renderer). `stream` permite videos con Range/seek.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'jira-att', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }
+]);
 
 const ICON_PATH = path.join(__dirname, '..', 'renderer', 'assets', 'icon.png');
 
@@ -111,6 +119,7 @@ ipcMain.handle('app:closeDecision', (_evt, decision) => {
 
 app.whenReady().then(async () => {
   ipcHandlers.register();
+  protocol.handle('jira-att', (request) => jira.attachmentResponse(request));
 
   // Auto-elevacion: si la app NO corre como admin, relanzarla elevada (dispara UAC).
   // Si el usuario acepta, relaunchAsAdmin() abre la instancia elevada y cierra esta.

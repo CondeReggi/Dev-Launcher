@@ -60,6 +60,14 @@
   const $dDescription = document.getElementById('jira-d-description');
   const $dComments      = document.getElementById('jira-d-comments');
   const $dCommentsCount = document.getElementById('jira-d-comments-count');
+  const $dAttCard       = document.getElementById('jira-d-att-card');
+  const $dAttCount      = document.getElementById('jira-d-att-count');
+  const $dAttachments   = document.getElementById('jira-d-attachments');
+  const $lb         = document.getElementById('jira-lightbox');
+  const $lbStage    = document.getElementById('jira-lb-stage');
+  const $lbName     = document.getElementById('jira-lb-name');
+  const $lbMeta     = document.getElementById('jira-lb-meta');
+  const $lbExternal = document.getElementById('jira-lb-external');
   const $dStatusLine    = document.getElementById('jira-detail-status');
   const $dWorklogTime    = document.getElementById('jira-d-worklog-time');
   const $dWorklogComment = document.getElementById('jira-d-worklog-comment');
@@ -87,6 +95,9 @@
   let lastFiltered  = [];      // ultimo resultado filtrado (para re-render al cambiar de vista)
   let viewMode      = 'list';  // 'list' | 'kanban'
   let currentIssue  = null;    // issue abierta en el modal
+  let currentAttachments = []; // metadata de adjuntos (sin bytes) de la issue abierta
+  let lbIndex = -1;            // adjunto abierto en el visor (indice en viewableAttachments())
+  let detailSeq = 0;           // descarta respuestas de una tarjeta que ya se cerro
   let currentComments = [];    // comentarios de la issue abierta (para el prompt)
   let userSearchTimer = null;
   let notifyTimer   = null;    // interval del poll de notificaciones
@@ -714,8 +725,12 @@
   function closeModal() {
     $modal.classList.add('hidden');
     $modal.setAttribute('aria-hidden', 'true');
+    detailSeq++;
+    closeLightbox();
     currentIssue = null;
     currentComments = [];
+    currentAttachments = [];
+    $dAttachments.innerHTML = '';
     editingCommentId = null;
     $dAssigneeResults.classList.add('hidden');
     $dAssigneeResults.innerHTML = '';
@@ -729,13 +744,17 @@
     $dLoading.classList.remove('hidden');
     $dBody.classList.add('hidden');
 
+    const seq = ++detailSeq;
     const off = window.api.jira.onLog(p => appendLog(p.kind, p.message, p.ts));
     try {
       const r = await window.api.jira.issue(issueKey);
+      if (seq !== detailSeq) return; // se cerro o se abrio otra tarjeta mientras tanto
       if (!r.ok) throw new Error(r.error);
       currentIssue = r.data.issue;
       currentComments = r.data.comments || [];
+      currentAttachments = r.data.attachments || [];
       renderDetail(r.data.issue, currentComments);
+      renderAttachments(currentAttachments);
       $dLoading.classList.add('hidden');
       $dBody.classList.remove('hidden');
       loadTransitions(issueKey);
@@ -780,6 +799,151 @@
 
     renderComments(comments);
   }
+
+  /* ---------- Adjuntos ----------
+     El detalle trae solo la metadata. Los bytes van por jira-att:// (main los pide
+     a Jira con el token): las miniaturas de imagenes se piden recien cuando la
+     tile entra en pantalla (loading=lazy) y la imagen completa o el video, solo
+     al abrirlos en el visor. Cerrar el visor corta la descarga del video. */
+
+  const ATT_ICON = { image: '\u{1F5BC}', video: '\u{1F3AC}', audio: '\u{1F3B5}', pdf: '\u{1F4C4}', file: '\u{1F4CE}' };
+  const ATT_LABEL = { image: 'Imagen', video: 'Video', audio: 'Audio', pdf: 'PDF', file: 'Archivo' };
+
+  function fmtSize(bytes) {
+    if (!bytes) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  }
+  const isViewable = (a) => a.kind === 'image' || a.kind === 'video' || a.kind === 'audio';
+  const viewableAttachments = () => currentAttachments.filter(isViewable);
+  const attUrl = (what, a) => `jira-att://${what}/${encodeURIComponent(a.id)}`;
+
+  function renderAttachments(list) {
+    $dAttachments.innerHTML = '';
+    $dAttCount.textContent = String(list.length);
+    $dAttCard.classList.toggle('hidden', !list.length);
+
+    list.forEach((a) => {
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = `jira-att jira-att-${a.kind}`;
+      tile.title = `${a.filename}${a.size ? ' · ' + fmtSize(a.size) : ''}${a.author ? ' · ' + a.author : ''}`
+        + (isViewable(a) ? '' : ' · se abre en el navegador');
+
+      const thumb = document.createElement('span');
+      thumb.className = 'jira-att-thumb';
+      const icon = document.createElement('span');
+      icon.className = 'jira-att-icon';
+      icon.textContent = ATT_ICON[a.kind] || ATT_ICON.file;
+      thumb.appendChild(icon);
+      if (a.hasThumbnail && (a.kind === 'image' || a.kind === 'video')) {
+        const img = document.createElement('img');
+        img.alt = '';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.addEventListener('load', () => thumb.classList.add('has-img'));
+        img.addEventListener('error', () => img.remove());
+        img.src = attUrl('thumb', a);
+        thumb.appendChild(img);
+      }
+      if (a.kind === 'video') {
+        const play = document.createElement('span');
+        play.className = 'jira-att-play';
+        play.setAttribute('aria-hidden', 'true');
+        thumb.appendChild(play);
+      }
+
+      const name = document.createElement('span');
+      name.className = 'jira-att-name';
+      name.textContent = a.filename;
+      const meta = document.createElement('span');
+      meta.className = 'jira-att-meta';
+      meta.textContent = [ATT_LABEL[a.kind], fmtSize(a.size)].filter(Boolean).join(' · ');
+
+      tile.append(thumb, name, meta);
+      tile.addEventListener('click', () => {
+        if (isViewable(a)) openLightbox(viewableAttachments().indexOf(a));
+        else openExternal(a.contentUrl);
+      });
+      $dAttachments.appendChild(tile);
+    });
+  }
+
+  function stopLightboxMedia() {
+    // Sacar el src y llamar load() corta la descarga en curso del video/audio.
+    $lbStage.querySelectorAll('video, audio').forEach((m) => {
+      try { m.pause(); m.removeAttribute('src'); m.load(); } catch (_) { /* nada */ }
+    });
+    $lbStage.innerHTML = '';
+  }
+
+  function lbMessage(text, cls) {
+    const el = document.createElement('div');
+    el.className = `jira-lb-msg ${cls || ''}`;
+    el.textContent = text;
+    return el;
+  }
+
+  function openLightbox(index) {
+    const list = viewableAttachments();
+    if (!list.length) return;
+    lbIndex = (index + list.length) % list.length;
+    const a = list[lbIndex];
+    stopLightboxMedia();
+
+    $lbName.textContent = a.filename;
+    $lbMeta.textContent = [fmtSize(a.size), a.author, fmtDate(a.created), list.length > 1 ? `${lbIndex + 1} / ${list.length}` : '']
+      .filter(Boolean).join(' · ');
+    $lbExternal.onclick = () => openExternal(a.contentUrl);
+    $lb.querySelectorAll('.jira-lb-nav').forEach(b => b.classList.toggle('hidden', list.length < 2));
+
+    const loading = lbMessage(a.kind === 'image' ? 'Cargando imagen...' : `Cargando ${a.kind === 'video' ? 'video' : 'audio'}...`, 'is-loading');
+    $lbStage.appendChild(loading);
+    const failed = (what) => {
+      loading.remove();
+      $lbStage.querySelectorAll('img, video, audio').forEach(m => m.remove());
+      $lbStage.appendChild(lbMessage(`No se pudo mostrar ${what}. Proba con "Abrir" para verlo en el navegador.`, 'is-error'));
+    };
+
+    let media;
+    if (a.kind === 'image') {
+      media = document.createElement('img');
+      media.alt = a.filename;
+      media.addEventListener('load', () => loading.remove());
+      media.addEventListener('error', () => failed('la imagen'));
+    } else {
+      media = document.createElement(a.kind === 'video' ? 'video' : 'audio');
+      media.controls = true;
+      media.autoplay = true;
+      media.preload = 'auto';
+      media.addEventListener('loadeddata', () => loading.remove());
+      media.addEventListener('error', () => failed(a.kind === 'video' ? 'el video (formato no soportado o error de descarga)' : 'el audio'));
+    }
+    media.className = 'jira-lb-media';
+    media.src = attUrl('content', a);
+    $lbStage.appendChild(media);
+
+    $lb.classList.remove('hidden');
+    $lb.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeLightbox() {
+    if ($lb.classList.contains('hidden')) return;
+    stopLightboxMedia();
+    lbIndex = -1;
+    $lb.classList.add('hidden');
+    $lb.setAttribute('aria-hidden', 'true');
+  }
+
+  $lb.addEventListener('click', (ev) => {
+    const act = ev.target && ev.target.closest('[data-jira-lb]');
+    if (!act) return;
+    const what = act.dataset.jiraLb;
+    if (what === 'close') closeLightbox();
+    else if (what === 'prev') openLightbox(lbIndex - 1);
+    else if (what === 'next') openLightbox(lbIndex + 1);
+  });
 
   // Heuristica "es mio": mismo email que la config de Jira logueada (igual
   // que el criterio ya usado para mostrar "Eliminar" en la issue). Jira
@@ -1485,6 +1649,13 @@
     if (t && t.dataset && t.dataset.jiraClose) closeModal();
   });
   document.addEventListener('keydown', (ev) => {
+    if (!$lb.classList.contains('hidden')) {
+      // Con el visor abierto, Esc cierra solo el visor (no la tarjeta).
+      if (ev.key === 'Escape') { ev.preventDefault(); closeLightbox(); }
+      else if (ev.key === 'ArrowLeft' && ev.target.tagName !== 'VIDEO') openLightbox(lbIndex - 1);
+      else if (ev.key === 'ArrowRight' && ev.target.tagName !== 'VIDEO') openLightbox(lbIndex + 1);
+      return;
+    }
     if (ev.key === 'Escape' && !$modal.classList.contains('hidden')) closeModal();
   });
 

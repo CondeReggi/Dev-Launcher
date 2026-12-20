@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none';" />
+        content="default-src 'self'; img-src 'self' data: jira-att:; media-src 'self' jira-att:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none';" />
   <title>Dev Launcher</title>
   <link rel="stylesheet" href="theme/tokens.css" />
   <link rel="stylesheet" href="theme/classic.css" />
@@ -2364,6 +2364,14 @@
               <pre id="jira-d-description" class="json-block jira-desc"></pre>
             </div>
 
+            <div id="jira-d-att-card" class="parse-card jira-att-card hidden">
+              <div class="parse-card-header">
+                <h3>Adjuntos</h3>
+                <span id="jira-d-att-count" class="badge">0</span>
+              </div>
+              <div id="jira-d-attachments" class="jira-att-grid"></div>
+            </div>
+
             <div class="parse-card">
               <div class="parse-card-header">
                 <h3>Comentarios</h3>
@@ -2384,6 +2392,19 @@
           </div>
         </div>
       </div>
+    </div>
+
+    <div id="jira-lightbox" class="jira-lb hidden" aria-hidden="true" role="dialog" aria-label="Adjunto">
+      <div class="jira-lb-backdrop" data-jira-lb="close"></div>
+      <header class="jira-lb-head">
+        <span id="jira-lb-name" class="jira-lb-name"></span>
+        <span id="jira-lb-meta" class="jira-lb-meta"></span>
+        <button id="jira-lb-external" class="btn" type="button" title="Abrir el archivo en el navegador">Abrir &#x2197;</button>
+        <button class="btn" type="button" data-jira-lb="close" title="Cerrar (Esc)">Cerrar</button>
+      </header>
+      <button class="jira-lb-nav prev" type="button" data-jira-lb="prev" title="Anterior (&#x2190;)" aria-label="Anterior">&#x2039;</button>
+      <div id="jira-lb-stage" class="jira-lb-stage"></div>
+      <button class="jira-lb-nav next" type="button" data-jira-lb="next" title="Siguiente (&#x2192;)" aria-label="Siguiente">&#x203A;</button>
     </div>
 
     <div id="jira-views-modal" class="modal hidden" aria-hidden="true">

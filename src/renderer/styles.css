@@ -2753,7 +2753,7 @@ button.plx-hab { font: inherit; }
 /* El modal de detalle vive FUERA de <section id="view-jira"> en el DOM (es
    sibling, no hijo), asi que las variables --jira-* tienen que declararse
    tambien ahi o el modal no las hereda (esto rompia todos sus estilos). */
-#view-jira, #jira-detail-modal {
+#view-jira, #jira-detail-modal, #jira-lightbox {
   --jira-font: var(--font-ui-alt);
 
   /* Superficies: mismos colores base que el resto de la app (continuidad con
@@ -3243,6 +3243,72 @@ button.plx-hab { font: inherit; }
 
 .jira-desc-card { margin-bottom: var(--jira-sp-4); }
 .jira-desc { white-space: pre-wrap; max-height: 260px; overflow-y: auto; font-size: .85rem; line-height: 1.55; }
+
+/* Adjuntos de la issue: grilla de tiles; los bytes se piden por jira-att:// solo
+   al verse la miniatura (lazy) o al abrir el visor. */
+.jira-att-card { margin-bottom: var(--jira-sp-4); }
+.jira-att-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--jira-sp-2); }
+.jira-att {
+  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 2px; min-width: 0; padding: var(--jira-sp-1);
+  background: var(--jira-surface-strong); border: 1px solid var(--jira-border); border-radius: var(--jira-r-sm);
+  color: var(--jira-text); font: inherit; text-align: left; cursor: pointer;
+  transition: border-color .15s var(--ease);
+}
+.jira-att:hover, .jira-att:focus-visible { border-color: var(--jira-accent); outline: none; }
+.jira-att-thumb {
+  position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden;
+  background: var(--jira-surface); border-radius: var(--r-6);
+}
+.jira-att-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s; }
+.jira-att-thumb.has-img img { opacity: 1; }
+.jira-att-thumb.has-img .jira-att-icon { visibility: hidden; }
+.jira-att-icon { font-size: 1.8rem; color: var(--jira-text-muted); line-height: 1; }
+.jira-att-play {
+  position: absolute; width: 38px; height: 38px; border-radius: 50%;
+  background: rgba(var(--background-rgb), .72); border: 1px solid var(--jira-border-strong);
+}
+.jira-att-play::after {
+  content: ''; position: absolute; left: 14px; top: 11px;
+  border-style: solid; border-width: 8px 0 8px 13px; border-color: transparent transparent transparent var(--jira-accent);
+}
+.jira-att-thumb:not(.has-img) .jira-att-play { display: none; }
+.jira-att-name { font-size: .76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jira-att-meta { font-size: .68rem; color: var(--jira-text-faint); }
+
+/* Visor de adjuntos (encima del modal de detalle). */
+.jira-lb { position: fixed; inset: 0; z-index: 1200; display: grid; grid-template-rows: auto 1fr; }
+.jira-lb.hidden { display: none; }
+.jira-lb-backdrop { position: absolute; inset: 0; background: rgba(var(--background-rgb), .92); backdrop-filter: blur(3px); }
+.jira-lb-head {
+  position: relative; display: flex; align-items: center; gap: var(--jira-sp-2, 8px);
+  padding: 10px 16px; color: var(--fg);
+}
+.jira-lb-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.jira-lb-meta { flex: 1; font-size: .78rem; color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jira-lb-stage {
+  position: relative; display: grid; place-items: center; min-height: 0; padding: 0 64px 24px;
+  pointer-events: none;
+}
+.jira-lb-stage > * { pointer-events: auto; }
+.jira-lb-media { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; border-radius: var(--r-6); background: var(--bg-2); }
+audio.jira-lb-media { width: min(520px, 100%); background: none; }
+.jira-lb-msg { grid-area: 1 / 1; padding: 10px 16px; border-radius: var(--r-8); background: var(--bg-2); color: var(--fg-dim); font-size: .85rem; }
+.jira-lb-msg.is-error { color: var(--danger); }
+.jira-lb-msg.is-loading::before {
+  content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px;
+  border: 2px solid var(--fg-dim); border-top-color: transparent; border-radius: 50%; animation: jira-lb-spin .8s linear infinite;
+}
+.jira-lb-stage > .jira-lb-media { grid-area: 1 / 1; }
+@keyframes jira-lb-spin { to { transform: rotate(360deg); } }
+.jira-lb-nav {
+  position: absolute; top: 50%; z-index: 1; width: 44px; height: 64px; margin-top: -32px;
+  background: rgba(var(--background-rgb), .6); border: 1px solid var(--jira-border-strong, var(--border));
+  border-radius: var(--r-8); color: var(--fg); font-size: 2rem; line-height: 1; cursor: pointer;
+}
+.jira-lb-nav:hover { border-color: var(--accent); color: var(--accent); }
+.jira-lb-nav.prev { left: 10px; }
+.jira-lb-nav.next { right: 10px; }
+.jira-lb-nav.hidden { display: none; }
 
 .jira-comments { display: flex; flex-direction: column; gap: var(--jira-sp-2); }
 .jira-comment {
