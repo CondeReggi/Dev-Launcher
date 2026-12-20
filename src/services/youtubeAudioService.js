@@ -132,8 +132,9 @@ async function ensureYtDlp(send) {
 }
 
 // yt-dlp needs an external JS runtime to solve YouTube's signature
-// challenges; only "deno" is enabled by default and it's not bundled here,
-// but Node.js (used to run this app) works too if we point yt-dlp at it.
+// challenges (without it some formats fail with HTTP 403). yt-dlp enables
+// "deno" by default if it's on PATH; Node is passed as an extra option, but
+// current yt-dlp rejects Node 20 as "unsupported".
 function findNodeRuntimeArgs() {
   if (cachedNodePath === undefined) {
     cachedNodePath = null;
@@ -185,6 +186,7 @@ function download(opts, send) {
           '--no-playlist',
           '--newline',
           '--no-mtime',
+          '--encoding', 'utf-8', // si no, Windows emite cp1252 y rompe tildes + la ruta final
           ...findNodeRuntimeArgs(),
           '-x',
           '--audio-format', 'mp3',
@@ -217,6 +219,9 @@ function download(opts, send) {
           //   [ExtractAudio] Destination: <path>.mp3
           //   [download] Destination: <path>.<ext>
           const dest = /^\[(?:ExtractAudio|download)\]\s+Destination:\s+(.+)$/.exec(trimmed);
+          // [download] <path> has already been downloaded
+          const already = /^\[download\]\s+(.+?)\s+has already been downloaded$/.exec(trimmed);
+          if (already) extractedFile = already[1].trim();
           if (dest) {
             const p = dest[1].trim();
             if (/\.mp3$/i.test(p) || trimmed.startsWith('[ExtractAudio]')) extractedFile = p;
@@ -308,7 +313,7 @@ function fetchTitle(url) {
       try {
         const ytdlp = await ensureYtDlp();
         if (settled) return;
-        const args = ['--no-playlist', '--skip-download', '--no-warnings', ...findNodeRuntimeArgs(), '--print', '%(title)s', u];
+        const args = ['--no-playlist', '--skip-download', '--no-warnings', '--encoding', 'utf-8', ...findNodeRuntimeArgs(), '--print', '%(title)s', u];
         child = spawn(ytdlp, args, { windowsHide: true });
         let out = '';
         let errTail = '';

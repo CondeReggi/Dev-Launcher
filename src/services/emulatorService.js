@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
-const projects = require('../utils/localConfig').loadConfig('projects');
+const { findProject } = require('../utils/projectsConfig');
 const logger = require('../utils/logger');
 
 // Script PowerShell todo-en-uno (repo/scripts/emulator/start-emulator.ps1) para
@@ -29,7 +29,7 @@ function execFileAsync(cmd, args) {
 }
 
 function getProject(id) {
-  return projects.find(p => p.id === id);
+  return findProject(id);
 }
 
 // Electron puede heredar un PATH sin node/npx (sobre todo si la app corre elevada,

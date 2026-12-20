@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
-const projects = require('../utils/localConfig').loadConfig('projects');
+const { projects, findProject, repoEntries } = require('../utils/projectsConfig');
 const apps = require('../utils/localConfig').loadConfig('apps');
 const { openAsAdmin } = require('../utils/adminLauncher');
 const { pathExists } = require('../utils/pathValidator');
@@ -20,6 +20,9 @@ function resolveSolutions(p) {
   if (p.solutionPath) return [{ label: path.basename(p.solutionPath), path: p.solutionPath }];
   return [];
 }
+
+// Los ids de repo (`padre:repo`) llevan ':', invalido en nombres de archivo de Windows.
+const fileSafeId = (id) => id.replace(/[^\w.-]/g, '_');
 
 function resolveCmdPath(p) {
   // Override explicito: util en monorepos donde la consola va en la raiz y no
@@ -39,8 +42,7 @@ function resolveCmdPath(p) {
   return null;
 }
 
-function getProjects() {
-  return projects.map(p => {
+function toDto(p) {
     const solutions = resolveSolutions(p);
     return {
     id: p.id,
@@ -92,17 +94,26 @@ function getProjects() {
       label: c.label || '',
       command: c.command || '',
       description: c.description || ''
-    })) : []
+    })) : [],
+    // Sistemas multi-repo: cada repo es un proyecto completo con id `<padre>:<repo>`
+    // (ver utils/projectsConfig.js), asi que todas las acciones funcionan por id.
+    repoLabel: p.repoLabel || null,
+    repos: repoEntries(p).map(toDto)
     };
-  });
+}
+
+function getProjects() {
+  return projects.map(toDto);
 }
 
 function getProject(id) {
-  return projects.find(p => p.id === id);
+  return findProject(id);
 }
 
 async function openVisualStudio(solutionPath) {
-  const exe = apps.visualStudio.exePath;
+  // Las .slnx necesitan VS 2022 17.13+ / VS 18; con uno mas viejo abre sin Solution Explorer.
+  const isSlnx = /\.slnx$/i.test(solutionPath || '');
+  const exe = (isSlnx && apps.visualStudio.slnxExePath) || apps.visualStudio.exePath;
   if (!pathExists(exe)) {
     throw new Error(`No se encontro devenv.exe en: ${exe}. Editá src/config/apps.config.js.`);
   }
@@ -145,7 +156,7 @@ async function openCmd(id) {
   // spaces (e.g. "B2B BO") break. Reading the cd from a file sidesteps all of that.
   const tmpDir = path.join(os.tmpdir(), 'dev-launcher');
   fs.mkdirSync(tmpDir, { recursive: true });
-  const batPath = path.join(tmpDir, `cd-${p.id}.cmd`);
+  const batPath = path.join(tmpDir, `cd-${fileSafeId(p.id)}.cmd`);
   const batBody = `@echo off\r\ncd /d "${cwd.replace(/"/g, '""')}"\r\ncls\r\n`;
   fs.writeFileSync(batPath, batBody, 'utf8');
 
@@ -220,7 +231,7 @@ async function openTerminal(id) {
 
   const tmpDir = path.join(os.tmpdir(), 'dev-launcher');
   fs.mkdirSync(tmpDir, { recursive: true });
-  const batPath = path.join(tmpDir, `cd-term-${p.id}.cmd`);
+  const batPath = path.join(tmpDir, `cd-term-${fileSafeId(p.id)}.cmd`);
   const batBody = `@echo off\r\ncd /d "${cwd.replace(/"/g, '""')}"\r\ncls\r\n`;
   fs.writeFileSync(batPath, batBody, 'utf8');
 

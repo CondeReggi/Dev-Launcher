@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
-const projects = require('../utils/localConfig').loadConfig('projects');
+const { findProject } = require('../utils/projectsConfig');
 const logger = require('../utils/logger');
 
 // Script PowerShell que compila el APK (dotnet build -c Release) y, si el
@@ -14,7 +14,7 @@ const SCRIPT_PATH = path.join(__dirname, '..', '..', 'scripts', 'apk', 'build-ap
 let current = null;
 
 function getProject(id) {
-  return projects.find(p => p.id === id);
+  return findProject(id);
 }
 
 // Red de seguridad para cancel(): si se mata el proceso a la fuerza (taskkill /F),

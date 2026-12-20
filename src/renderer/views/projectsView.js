@@ -75,7 +75,8 @@ window.__mountProjectsView = function (opts) {
 
   const matchesSearch = (p) => {
     if (!searchTerm) return true;
-    return `${p.name} ${p.description || ''}`.toLowerCase().includes(searchTerm);
+    const repoText = (p.repos || []).map((r) => `${r.repoLabel} ${r.description || ''}`).join(' ');
+    return `${p.name} ${p.description || ''} ${repoText}`.toLowerCase().includes(searchTerm);
   };
 
   const applyFilter = () => {
@@ -110,15 +111,18 @@ window.__mountProjectsView = function (opts) {
   function renderGitBadge(badge, data) {
     if (!data) { badge.classList.add('hidden'); return; }
     badge.classList.remove('hidden');
-    badge.innerHTML =
-      `<span class="card-git-branch" title="Rama actual">&#8981; ${escapeHtmlLocal(data.branch)}</span>` +
+    // En sistemas multi-repo hay un badge por repo, prefijado con su label.
+    const prefix = badge.dataset.repoLabel
+      ? `<span class="card-git-repo">${escapeHtmlLocal(badge.dataset.repoLabel)}</span>`
+      : '';
+    badge.innerHTML = prefix +
+      `<span class="card-git-branch ic ic-branch" title="Rama actual"><span>${escapeHtmlLocal(data.branch)}</span></span>` +
       (data.dirty
-        ? `<span class="card-git-dirty" title="${data.dirtyCount} cambio(s) sin commitear">&#9679; ${data.dirtyCount}</span>`
+        ? `<span class="card-git-dirty" title="${data.dirtyCount} cambio(s) sin commitear">${data.dirtyCount}</span>`
         : '');
   }
 
-  function loadGitBadge(card, projectId) {
-    const badge = card.querySelector('.card-git-badge');
+  function loadGitBadge(badge, projectId) {
     if (!badge) return;
     if (gitStatusCache.has(projectId)) {
       renderGitBadge(badge, gitStatusCache.get(projectId));
@@ -131,6 +135,28 @@ window.__mountProjectsView = function (opts) {
       renderGitBadge(badge, data);
     }).catch(() => { gitStatusCache.set(projectId, null); });
   }
+
+  /* ---------- Icono segun el tipo de proyecto (solo visual) ---------- */
+
+  // Primera regla que matchea gana. Mira nombre/id antes que la descripcion porque
+  // esta suele nombrar varias tecnologias a la vez ("Backend .NET + SPA Angular").
+  const ICON_RULES = [
+    [/identity/, 'fingerprint'],
+    [/integrador|concentrador|conector/, 'link'],
+    [/launcher|deploy|clipvora|tool|herramienta/, 'code'],
+    [/transaccional|database|base de datos|\bsql\b|\bbd\b/, 'database'],
+    [/\bapi|api\b/, 'api'],
+    [/web\b|sitio|home|front/, 'layers'],
+    [/backoffice|backend|extranet|admin/, 'server']
+  ];
+  const iconFor = (project) => {
+    if ((project.category || 'dev') === 'mobile') return 'smartphone';
+    const hit = (text) => {
+      const rule = ICON_RULES.find(([re]) => re.test(text.toLowerCase()));
+      return rule && rule[1];
+    };
+    return hit(`${project.id} ${project.name}`) || hit(project.description || '') || 'box';
+  };
 
   /* ---------- Card rendering ---------- */
 
@@ -146,16 +172,23 @@ window.__mountProjectsView = function (opts) {
     const folderToOpen = project.folderPath || project.cmdPath;
 
     card.innerHTML = `
-      <div class="card-title">
-        <h3></h3>
-        <div class="card-title-icons">
-          <span class="card-fav-btn" role="button" tabindex="0" title="Marcar como favorito" aria-label="Marcar como favorito">&#9734;</span>
-          ${project.warning ? '<span class="card-warn-badge" title="Tiene warning - ver detalle">&#9888;</span>' : ''}
-          ${folderToOpen ? '<span class="card-folder-btn" role="button" tabindex="0" title="Abrir carpeta del proyecto" aria-label="Abrir carpeta del proyecto">&#128193;</span>' : ''}
+      <span class="card-scan" aria-hidden="true"></span>
+      <div class="card-main">
+        <span class="card-icon ic ic-${iconFor(project)}" aria-hidden="true"></span>
+        <div>
+          <div class="card-title">
+            <h3></h3>
+            <div class="card-title-icons">
+              <span class="card-fav-btn" role="button" tabindex="0" title="Marcar como favorito" aria-label="Marcar como favorito">&#9734;</span>
+              ${project.warning ? '<span class="card-warn-badge" title="Tiene warning - ver detalle">&#9888;</span>' : ''}
+              ${folderToOpen ? '<span class="card-folder-btn" role="button" tabindex="0" title="Abrir carpeta del proyecto" aria-label="Abrir carpeta del proyecto">&#128193;</span>' : ''}
+            </div>
+          </div>
+          <p class="desc"></p>
         </div>
       </div>
-      <div class="card-git-badge hidden"></div>
-      <p class="desc"></p>
+      <div class="card-git-badges"></div>
+      <!-- Rutas y hint: solo los muestra el tema clasico (cybercore.css los oculta) -->
       <div class="paths">
         ${project.solutionPath ? '<div><strong>VS:</strong> <span class="vs-path"></span></div>' : ''}
         ${project.folderPath   ? '<div><strong>Code:</strong> <span class="code-path"></span></div>' : ''}
@@ -166,6 +199,29 @@ window.__mountProjectsView = function (opts) {
     card.querySelector('.desc').textContent = project.description || '';
     if (project.solutionPath) card.querySelector('.vs-path').textContent = project.solutionPath;
     if (project.folderPath)   card.querySelector('.code-path').textContent = project.folderPath;
+
+    // Sistema multi-repo: un badge git por repo. Las rutas completas estan en el
+    // panel de detalle (y la de la carpeta, en el tooltip de su icono).
+    const repos = project.repos && project.repos.length ? project.repos : [project];
+    const badges = card.querySelector('.card-git-badges');
+    const pathsBox = card.querySelector('.paths');
+    repos.forEach((r) => {
+      const badge = document.createElement('div');
+      badge.className = 'card-git-badge hidden';
+      if (r !== project) badge.dataset.repoLabel = r.repoLabel;
+      badges.appendChild(badge);
+      if (r !== project) badge.title = r.folderPath || r.cmdPath || '';
+      loadGitBadge(badge, r.id);
+      if (r !== project) {
+        const d = document.createElement('div');
+        const strong = document.createElement('strong');
+        strong.textContent = `${r.repoLabel}: `;
+        d.appendChild(strong);
+        d.appendChild(document.createTextNode(r.folderPath || r.cmdPath || ''));
+        pathsBox.appendChild(d);
+      }
+    });
+    if (!pathsBox.children.length) pathsBox.remove();
 
     const favBtn = card.querySelector('.card-fav-btn');
     const applyFavState = () => {
@@ -188,10 +244,9 @@ window.__mountProjectsView = function (opts) {
       if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleFav(ev); }
     });
 
-    loadGitBadge(card, project.id);
-
     const folderBtn = card.querySelector('.card-folder-btn');
     if (folderBtn) {
+      folderBtn.title = `Abrir carpeta del proyecto\n${folderToOpen}`;
       const openFolder = async (ev) => {
         ev.stopPropagation(); // no seleccionar la card al abrir la carpeta
         try {
@@ -247,6 +302,7 @@ window.__mountProjectsView = function (opts) {
       if (g !== null) list.appendChild(renderGroupSeparator(g));
       sortForDisplay(byGroup.get(g)).forEach((p) => list.appendChild(renderCard(p)));
     });
+    list.querySelectorAll('.project-card').forEach((c, i) => c.style.setProperty('--i', Math.min(i, 14)));
     applyFilter();
     updateCardSelection();
   };
@@ -260,7 +316,29 @@ window.__mountProjectsView = function (opts) {
     s.textContent = msg;
   };
 
-  const renderDetail = (project) => {
+  // Repo elegido por sistema multi-repo (localStorage), para volver al mismo al reabrir.
+  const REPO_KEY = 'devlauncher.projects.repoChoice';
+  const loadRepoChoice = (parentId) => {
+    try { return (JSON.parse(localStorage.getItem(REPO_KEY) || '{}'))[parentId] || null; }
+    catch (_) { return null; }
+  };
+  const saveRepoChoice = (parentId, repoId) => {
+    try {
+      const all = JSON.parse(localStorage.getItem(REPO_KEY) || '{}');
+      all[parentId] = repoId;
+      localStorage.setItem(REPO_KEY, JSON.stringify(all));
+    } catch (_) { /* ignore */ }
+  };
+
+  // `parent` solo viene cuando `project` es un repo de un sistema multi-repo: el
+  // detalle es el del repo, con un selector arriba para saltar a los otros.
+  const renderDetail = (project, parent) => {
+    if (!parent && project.repos && project.repos.length) {
+      const chosen = project.repos.find((r) => r.id === loadRepoChoice(project.id)) || project.repos[0];
+      renderDetail(chosen, project);
+      return;
+    }
+
     detail.innerHTML = '';
     emu = null; // el panel anterior (si lo habia) quedo desmontado
     env = null;
@@ -273,13 +351,42 @@ window.__mountProjectsView = function (opts) {
     const head = document.createElement('div');
     head.className = 'detail-head';
     const h3 = document.createElement('h3');
-    h3.textContent = project.name;
+    h3.textContent = parent ? parent.name : project.name;
     const desc = document.createElement('p');
     desc.className = 'detail-desc';
     desc.textContent = project.description || '';
-    head.appendChild(h3);
-    if (project.description) head.appendChild(desc);
+    const headIcon = document.createElement('span');
+    headIcon.className = `detail-icon ic ic-${iconFor(parent || project)}`;
+    headIcon.setAttribute('aria-hidden', 'true');
+    const headText = document.createElement('div');
+    headText.appendChild(h3);
+    if (project.description) headText.appendChild(desc);
+    head.appendChild(headIcon);
+    head.appendChild(headText);
     wrap.appendChild(head);
+
+    // Selector de repo (sistemas multi-repo)
+    if (parent) {
+      const tabs = document.createElement('div');
+      tabs.className = 'repo-tabs';
+      tabs.setAttribute('role', 'tablist');
+      parent.repos.forEach((r) => {
+        const t = document.createElement('button');
+        t.type = 'button';
+        t.className = 'repo-tab' + (r.id === project.id ? ' active' : '');
+        t.setAttribute('role', 'tab');
+        t.setAttribute('aria-selected', String(r.id === project.id));
+        t.textContent = r.repoLabel;
+        t.title = r.folderPath || r.cmdPath || '';
+        t.addEventListener('click', () => {
+          if (r.id === project.id) return;
+          saveRepoChoice(parent.id, r.id);
+          renderDetail(r, parent);
+        });
+        tabs.appendChild(t);
+      });
+      wrap.appendChild(tabs);
+    }
 
     // Warning
     if (project.warning) {
@@ -323,6 +430,11 @@ window.__mountProjectsView = function (opts) {
     // Actions
     const actions = document.createElement('div');
     actions.className = 'detail-actions';
+    // Dos grupos visuales: apertura del proyecto (IDEs) y consolas.
+    const ideGroup = document.createElement('div');
+    ideGroup.className = 'detail-action-group';
+    const shellGroup = document.createElement('div');
+    shellGroup.className = 'detail-action-group';
 
     const makeBtn = (cls, text, fn, loadingMsg) => {
       const b = document.createElement('button');
@@ -346,20 +458,20 @@ window.__mountProjectsView = function (opts) {
     };
 
     if (project.cmdPath) {
-      const cmdBtn = makeBtn('', 'Abrir CMD (admin)',
+      const cmdBtn = makeBtn('ic ic-prompt', 'Abrir CMD (admin)',
         () => window.api.openCmd(project.id),
         'Lanzando CMD... (aproba el UAC)');
       cmdBtn.title = `cmd.exe en ${project.cmdPath}`;
-      actions.appendChild(cmdBtn);
+      shellGroup.appendChild(cmdBtn);
 
-      const termBtn = makeBtn('', 'Abrir Terminal aqui',
+      const termBtn = makeBtn('ic ic-terminal', 'Abrir Terminal aqui',
         () => window.api.openTerminal(project.id),
         'Abriendo terminal...');
       termBtn.title = `cmd.exe sin elevar en ${project.cmdPath}`;
-      actions.appendChild(termBtn);
+      shellGroup.appendChild(termBtn);
     }
     if (project.hasSolution && project.hasFolder) {
-      actions.appendChild(makeBtn('primary', 'Abrir todo',
+      ideGroup.appendChild(makeBtn('primary ic ic-rocket', 'Abrir todo',
         () => window.api.openProject(project.id),
         'Lanzando VS y VS Code... (aproba el UAC para cada uno)'));
     }
@@ -367,17 +479,18 @@ window.__mountProjectsView = function (opts) {
     const sols = project.solutions || (project.solutionPath ? [{ label: '', path: project.solutionPath }] : []);
     sols.forEach((s, i) => {
       const text = sols.length > 1 ? `Abrir VS: ${s.label}` : 'Abrir Visual Studio';
-      const b = makeBtn('', text,
+      const b = makeBtn('ic ic-blocks', text,
         () => window.api.openVisualStudio(project.id, i),
         'Lanzando Visual Studio... (aproba el UAC)');
       b.title = s.path;
-      actions.appendChild(b);
+      ideGroup.appendChild(b);
     });
     if (project.hasFolder) {
-      actions.appendChild(makeBtn('', 'Abrir VS Code',
+      ideGroup.appendChild(makeBtn('ic ic-code', 'Abrir VS Code',
         () => window.api.openVSCode(project.id),
         'Lanzando VS Code... (aproba el UAC)'));
     }
+    [ideGroup, shellGroup].forEach((g) => { if (g.children.length) actions.appendChild(g); });
     wrap.appendChild(actions);
 
     // Status
@@ -415,17 +528,23 @@ window.__mountProjectsView = function (opts) {
         const head = document.createElement('div');
         head.className = 'cmd-head';
         const lbl = document.createElement('span');
-        lbl.className = 'cmd-label';
+        lbl.className = 'cmd-label ic ic-prompt';
         lbl.textContent = c.label;
         const copy = document.createElement('button');
-        copy.className = 'btn cmd-copy';
+        copy.className = 'btn cmd-copy ic ic-copy';
         copy.textContent = 'Copiar';
         copy.addEventListener('click', async (ev) => {
           ev.stopPropagation();
           try {
             await navigator.clipboard.writeText(c.command);
             copy.textContent = 'Copiado!';
-            setTimeout(() => { copy.textContent = 'Copiar'; }, 1200);
+            copy.classList.replace('ic-copy', 'ic-check');
+            copy.classList.add('is-copied');
+            setTimeout(() => {
+              copy.textContent = 'Copiar';
+              copy.classList.replace('ic-check', 'ic-copy');
+              copy.classList.remove('is-copied');
+            }, 1200);
           } catch (e) {
             setDetailStatus('error', 'No se pudo copiar: ' + e.message);
           }
@@ -481,10 +600,57 @@ window.__mountProjectsView = function (opts) {
     env.log.scrollTop = env.log.scrollHeight;
   };
 
+  // Indicador de un servicio. state: 'stopped' | 'starting' | 'running' | 'error' | 'stopping'
+  const ROW_TEXT = {
+    stopped: 'Detenido', starting: 'Iniciando', running: 'Ejecutándose', error: 'Error', stopping: 'Deteniendo'
+  };
+  const setRowState = (row, state, text) => {
+    if (!row) return;
+    row.state = state;
+    row.li.dataset.state = state;
+    row.status.textContent = text || ROW_TEXT[state];
+  };
+
+  // El main no manda un evento por servicio, pero si una linea de log "[n] ..." en cada
+  // hito (environmentService.launchTerminal). De ahi sale el estado real de cada fila.
+  const ROW_LOG_RE = /^\[(\d+)\] (?:(Iniciado en segundo plano:|Esperando el puerto )|(Puerto \d+ (?:OK\.|ya escuchando))|(Timeout esperando el puerto )|(El proceso .*termino \(codigo |Error al iniciar: ))/;
+  const updateRowFromLog = (kind, message) => {
+    if (!env || (env.phase !== 'starting' && env.phase !== 'up') || typeof message !== 'string') return;
+    const m = ROW_LOG_RE.exec(message);
+    const row = m && env.terminalRows[Number(m[1]) - 1];
+    if (!row) return;
+    if (m[2]) setRowState(row, 'starting');
+    else if (m[3]) setRowState(row, 'running');
+    else if (m[4]) setRowState(row, 'starting', 'Sin responder');
+    // Al reiniciar un servicio, la salida del proceso viejo (warn) es esperada.
+    else if (!(row.restarting && kind === 'warn')) setRowState(row, 'error');
+  };
+
+  const setRowFromStatus = (row, t) => {
+    if (t.exited) setRowState(row, 'error');
+    else if (t.listening === false) setRowState(row, 'starting', 'Sin responder');
+    else setRowState(row, 'running');
+  };
+
+  // Relee el estado real de los procesos (los servicios sin puerto no avisan por log).
+  const syncRows = async (project) => {
+    const target = env;
+    try {
+      const r = await window.api.environment.status();
+      if (env !== target || env.phase !== 'up') return;
+      if (!(r && r.ok && r.data && r.data.running && r.data.id === project.id)) return;
+      (r.data.terminals || []).forEach((t, i) => {
+        const row = env.terminalRows[i];
+        if (row && !row.restarting) setRowFromStatus(row, t);
+      });
+    } catch (_) { /* ignore */ }
+  };
+
   // phase: 'idle' | 'starting' | 'up' | 'stopping'
   const setEnvPhase = (phase) => {
     if (!env) return;
     env.phase = phase;
+    env.panel.dataset.phase = phase;
     env.startBtn.disabled = phase !== 'idle';
     env.stopBtn.disabled = !(phase === 'starting' || phase === 'up');
     env.startBtn.textContent = phase === 'up' ? '● Ambiente corriendo' : '▶ Levantar ambiente';
@@ -500,19 +666,17 @@ window.__mountProjectsView = function (opts) {
     if (!env || env.phase !== 'up' || row.restarting) return;
     row.restarting = true;
     row.btn.disabled = true;
-    row.status.textContent = 'reiniciando…';
-    row.status.className = 'env-step-status is-working';
+    setRowState(row, 'starting', 'Reiniciando');
     appendEnvLog('info', `Reiniciando servicio ${idx + 1}: ${term.title}...`);
     try {
       const r = await window.api.environment.restart({ id: project.id, index: idx });
       if (!r.ok) throw new Error(r.error);
       const ok = r.data && (r.data.ready || r.data.listening);
-      row.status.textContent = ok ? '✓ ok' : 'iniciado';
-      row.status.className = 'env-step-status ' + (ok ? 'is-ok' : 'is-working');
+      if (ok) setRowState(row, 'running');
+      else if (row.state !== 'error') setRowState(row, 'starting', 'Sin responder');
       appendEnvLog('success', `Servicio ${idx + 1} reiniciado${term.port ? ` (puerto ${term.port})` : ''}.`);
     } catch (e) {
-      row.status.textContent = '✗ error';
-      row.status.className = 'env-step-status is-error';
+      setRowState(row, 'error');
       appendEnvLog('error', `No se pudo reiniciar el servicio ${idx + 1}: ${e.message}`);
     } finally {
       row.restarting = false;
@@ -525,7 +689,7 @@ window.__mountProjectsView = function (opts) {
     const cfg = project.environment;
 
     const panel = document.createElement('div');
-    panel.className = 'emu-panel'; // reusa estilos del panel del emulador
+    panel.className = 'emu-panel env-panel'; // reusa estilos del panel del emulador
 
     const title = document.createElement('h4');
     title.textContent = cfg.label || 'Levantar ambiente';
@@ -543,7 +707,17 @@ window.__mountProjectsView = function (opts) {
 
         const label = document.createElement('span');
         label.className = 'env-step-label';
-        label.textContent = t.title + (t.port ? ` — puerto ${t.port}` : '');
+        // El puerto va en su propio indicador: se saca del titulo si ya lo trae "(:1234)".
+        label.textContent = t.port ? t.title.replace(` (:${t.port})`, '') : t.title;
+
+        const led = document.createElement('span');
+        led.className = 'env-step-led';
+        led.setAttribute('aria-hidden', 'true');
+
+        const port = document.createElement('span');
+        port.className = 'env-step-port';
+        port.textContent = t.port ? `:${t.port}` : '';
+        if (t.port) port.title = `Puerto ${t.port}`;
 
         const status = document.createElement('span');
         status.className = 'env-step-status';
@@ -558,9 +732,12 @@ window.__mountProjectsView = function (opts) {
         const row = { li, btn, status, restarting: false };
         btn.addEventListener('click', () => restartService(project, idx, t, row));
 
+        li.appendChild(led);
         li.appendChild(label);
+        li.appendChild(port);
         li.appendChild(status);
         li.appendChild(btn);
+        setRowState(row, 'stopped');
         steps.appendChild(li);
         terminalRows.push(row);
       });
@@ -642,11 +819,12 @@ window.__mountProjectsView = function (opts) {
 
     const log = document.createElement('div');
     log.className = 'dt-log emu-log';
+    window.__skin.watchLog(log);
     panel.appendChild(log);
 
     wrap.appendChild(panel);
 
-    env = { phase: 'idle', fill, pct, stage, log, startBtn, stopBtn, terminalRows };
+    env = { phase: 'idle', panel, fill, pct, stage, log, startBtn, stopBtn, terminalRows };
     setEnvPhase('idle');
 
     startBtn.addEventListener('click', async () => {
@@ -660,16 +838,22 @@ window.__mountProjectsView = function (opts) {
         setEnvProgress(100, 'Listo.');
         setEnvPhase('up');
         appendEnvLog('success', 'Ambiente corriendo en segundo plano.');
+        syncRows(project);
       } catch (e) {
         if (/cancel/i.test(e.message)) appendEnvLog('warn', 'Levantado cancelado.');
         else appendEnvLog('error', e.message);
-        if (env) setEnvPhase('idle');
+        // start() ya mato lo que habia levantado: queda en rojo solo el que fallo.
+        if (env) {
+          env.terminalRows.forEach(row => { if (row.state !== 'error') setRowState(row, 'stopped'); });
+          setEnvPhase('idle');
+        }
       }
     });
 
     stopBtn.addEventListener('click', async () => {
       if (!env || (env.phase !== 'starting' && env.phase !== 'up')) return;
       setEnvPhase('stopping');
+      env.terminalRows.forEach(row => { if (row.state !== 'stopped') setRowState(row, 'stopping'); });
       appendEnvLog('info', 'Deteniendo ambiente...');
       try {
         const r = await window.api.environment.stop();
@@ -680,7 +864,7 @@ window.__mountProjectsView = function (opts) {
       }
       setEnvProgress(0, 'Detenido.');
       if (env) {
-        (env.terminalRows || []).forEach(row => { row.status.textContent = ''; row.status.className = 'env-step-status'; });
+        (env.terminalRows || []).forEach(row => setRowState(row, 'stopped'));
         setEnvPhase('idle');
       }
     });
@@ -697,10 +881,8 @@ window.__mountProjectsView = function (opts) {
             const st = t.port ? (t.listening ? `puerto ${t.port} escuchando` : `puerto ${t.port} sin responder`) : 'sin puerto';
             appendEnvLog(t.listening === false ? 'warn' : 'info', `· ${t.title}: ${st}${t.owned ? '' : ' (reusado)'}`);
             const row = env && env.terminalRows && env.terminalRows[i];
-            if (row) {
-              row.status.textContent = t.listening === false ? 'sin responder' : (t.listening ? '✓ ok' : '');
-              row.status.className = 'env-step-status ' + (t.listening === false ? 'is-error' : (t.listening ? 'is-ok' : ''));
-            }
+            // El ambiente activo puede ser el de otro proyecto: sus servicios no son estas filas.
+            if (row && r.data.id === project.id) setRowFromStatus(row, t);
           });
         }
       } catch (_) { /* ignore */ }
@@ -717,6 +899,7 @@ window.__mountProjectsView = function (opts) {
         return;
       }
       if (kind === 'done') { appendEnvLog('success', 'Proceso finalizado.', ts); return; }
+      updateRowFromLog(kind, message);
       appendEnvLog(kind || 'info', message, ts);
     });
   }
@@ -751,6 +934,7 @@ window.__mountProjectsView = function (opts) {
   const setEmuRunning = (running) => {
     if (!emu) return;
     emu.running = running;
+    emu.startBtn.closest('.emu-panel').classList.toggle('is-busy', running);
     emu.startBtn.disabled = running;
     emu.cancelBtn.disabled = !running;
     if (emu.envSel) emu.envSel.disabled = running;
@@ -851,6 +1035,7 @@ window.__mountProjectsView = function (opts) {
 
     const log = document.createElement('div');
     log.className = 'dt-log emu-log';
+    window.__skin.watchLog(log);
     panel.appendChild(log);
 
     wrap.appendChild(panel);
@@ -945,6 +1130,7 @@ window.__mountProjectsView = function (opts) {
   const setApkRunning = (running) => {
     if (!apk) return;
     apk.running = running;
+    apk.startBtn.closest('.emu-panel').classList.toggle('is-busy', running);
     apk.startBtn.disabled = running;
     apk.cancelBtn.disabled = !running;
     if (apk.envSel) apk.envSel.disabled = running;
@@ -1060,6 +1246,7 @@ window.__mountProjectsView = function (opts) {
 
     const log = document.createElement('div');
     log.className = 'dt-log emu-log';
+    window.__skin.watchLog(log);
     panel.appendChild(log);
 
     wrap.appendChild(panel);
@@ -1144,6 +1331,9 @@ window.__mountProjectsView = function (opts) {
         return;
       }
       renderList();
+      // Aparicion escalonada solo en la primera carga (no al buscar ni al marcar favoritos).
+      list.classList.add('is-entering');
+      setTimeout(() => list.classList.remove('is-entering'), 800);
 
       // Auto-select first project for convenience
       selectProject(projects[0].id);

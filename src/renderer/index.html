@@ -5,7 +5,13 @@
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none';" />
   <title>Dev Launcher</title>
+  <link rel="stylesheet" href="theme/tokens.css" />
+  <link rel="stylesheet" href="theme/classic.css" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="training.css" />
+  <link id="theme-skin" rel="stylesheet" href="theme/cybercore.css" />
+  <link rel="stylesheet" href="theme/western.css" />
+  <script src="theme/theme.js"></script>
 </head>
 <body>
   <div id="app-boot-overlay" class="app-boot-overlay">
@@ -112,6 +118,14 @@
         <button class="nav-item" data-view="calistenia">
           <span class="nav-icon">&#x1F4AA;</span>
           <span>Calistenia</span>
+        </button>
+      </div>
+
+      <div class="nav-group" data-workshop="personal">
+        <div class="nav-group-title">Sistema</div>
+        <button class="nav-item" data-view="diskClean">
+          <span class="nav-icon">&#x1F9F9;</span>
+          <span>Limpieza de disco</span>
         </button>
       </div>
 
@@ -995,6 +1009,7 @@
         </label>
         <button id="gu-load" class="btn primary" type="button">Cargar usuarios</button>
         <button id="gu-clear" class="btn" type="button">Limpiar</button>
+        <button id="gu-add" class="btn" type="button" title="Crear usuario en Azure B2C (mismo flujo que Usuarios/Create/Azure del concentrador)">+ Agregar</button>
         <span id="gu-count" class="badge">0</span>
         <span id="gu-spinner" class="os-spinner hidden" aria-hidden="true"></span>
       </div>
@@ -1038,6 +1053,14 @@
             <div class="gu-edit-meta-row"><strong>id</strong><span class="mono" id="gu-edit-id"></span></div>
             <div class="gu-edit-meta-row"><strong>displayName</strong><span id="gu-edit-display"></span></div>
             <div class="gu-edit-meta-row"><strong>identities</strong><span class="mono" id="gu-edit-identities"></span></div>
+            <div class="gu-edit-meta-row hidden" id="gu-edit-doclogin">
+              <strong>login documento</strong>
+              <span class="gu-doclogin">
+                <span class="gu-doclogin-hint">Sin acceso con documento.</span>
+                <input id="gu-edit-doclogin-input" class="gu-input" type="text" placeholder="documento" autocomplete="off" />
+                <button id="gu-edit-doclogin-btn" class="btn" type="button" title="Agrega la identity signInType=userName con el documento (igual que el alta del concentrador)">Asignar acceso con documento</button>
+              </span>
+            </div>
           </div>
 
           <div class="gu-edit-grid" id="gu-edit-fields">
@@ -1053,6 +1076,42 @@
             <button class="btn" type="button" data-gu-close="1">Cancelar</button>
             <button id="gu-edit-reset" class="btn" type="button" title="Descartar los cambios sin cerrar el modal">Descartar cambios</button>
             <button id="gu-edit-save" class="btn primary" type="button" disabled>Guardar cambios</button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <div id="gu-create-modal" class="modal hidden" aria-hidden="true">
+      <div class="modal-backdrop" data-gu-create-close="1"></div>
+      <div class="modal-dialog gu-edit-dialog" role="dialog" aria-labelledby="gu-create-title">
+        <header class="modal-head">
+          <h3 id="gu-create-title">Agregar usuario (Azure B2C)</h3>
+          <button class="btn" type="button" data-gu-create-close="1">Cerrar</button>
+        </header>
+        <div class="modal-body">
+          <p class="modal-hint">Mismo flujo que <code>POST Usuarios/Create/Azure</code> del concentrador: valida que las identities no existan, crea el usuario (LocalAccount) y setea las extensiones (Roles, Documento, TenantId, TipoDocumento, Phone). Ambiente: <strong id="gu-create-env"></strong>.</p>
+          <div class="gu-edit-grid">
+            <div class="gu-field"><label for="gu-c-upn">userPrincipalName * <small>(email o documento)</small></label><input id="gu-c-upn" class="gu-input" type="text" autocomplete="off" /></div>
+            <div class="gu-field"><label for="gu-c-password">Contrasena * <small>(8+, 3 de: may/min/num/simbolo)</small></label><input id="gu-c-password" class="gu-input" type="text" autocomplete="off" spellcheck="false" /></div>
+            <div class="gu-field"><label for="gu-c-name">Nombre</label><input id="gu-c-name" class="gu-input" type="text" /></div>
+            <div class="gu-field"><label for="gu-c-surname">Apellido</label><input id="gu-c-surname" class="gu-input" type="text" /></div>
+            <div class="gu-field"><label for="gu-c-email">Email de contacto <small>(requerido si el login es por documento)</small></label><input id="gu-c-email" class="gu-input" type="text" /></div>
+            <div class="gu-field"><label for="gu-c-nick">mailNickname <small>(opcional, se deduce)</small></label><input id="gu-c-nick" class="gu-input" type="text" /></div>
+            <div class="gu-field"><label for="gu-c-doc">Documento</label><input id="gu-c-doc" class="gu-input" type="text" /></div>
+            <div class="gu-field"><label for="gu-c-tipodoc">Tipo documento <small>(1-9)</small></label><input id="gu-c-tipodoc" class="gu-input" type="text" maxlength="1" /></div>
+            <div class="gu-field"><label for="gu-c-phone">Telefono</label><input id="gu-c-phone" class="gu-input" type="text" /></div>
+            <div class="gu-field"><label for="gu-c-tenant">TenantId</label><input id="gu-c-tenant" class="gu-input" type="text" value="9999" /></div>
+            <div class="gu-field"><label>Roles</label>
+              <label class="gu-check"><input id="gu-c-chofer" type="checkbox" checked /><span>Chofer (1)</span></label>
+              <label class="gu-check"><input id="gu-c-pista" type="checkbox" /><span>Pista (2)</span></label>
+            </div>
+          </div>
+          <div id="gu-create-status" class="status" aria-live="polite"></div>
+        </div>
+        <footer class="modal-foot">
+          <div class="modal-actions">
+            <button class="btn" type="button" data-gu-create-close="1">Cancelar</button>
+            <button id="gu-create-save" class="btn primary" type="button">Crear usuario</button>
           </div>
         </footer>
       </div>
@@ -1322,9 +1381,10 @@
 
         <div class="modal-toolbar">
           <div class="fac-steps">
-            <div class="fac-step" data-step="1"><span class="fac-step-dot">1</span><span>Nro de factura</span></div>
-            <div class="fac-step" data-step="2"><span class="fac-step-dot">2</span><span>Redondeo</span></div>
-            <div class="fac-step" data-step="3"><span class="fac-step-dot">3</span><span>Scripts SQL</span></div>
+            <div class="fac-step" data-step="1"><span class="fac-step-dot">1</span><span>Datos y calculo</span></div>
+            <div class="fac-step" data-step="2"><span class="fac-step-dot">2</span><span>Nro de factura</span></div>
+            <div class="fac-step" data-step="3"><span class="fac-step-dot">3</span><span>Redondeo</span></div>
+            <div class="fac-step" data-step="4"><span class="fac-step-dot">4</span><span>Scripts SQL</span></div>
           </div>
           <div class="fac-progress"><div id="fac-progress-fill" class="fac-progress-fill"></div></div>
         </div>
@@ -1332,8 +1392,81 @@
         <div class="modal-body">
           <div id="fac-wz-pedido" class="b2b-meta fac-wz-pedido"></div>
 
-          <!-- Paso 1: numero de factura -->
+          <!-- Paso 1: datos de entrada del calculo (cliente, descuento, precio/cantidad/bonif. base por item), editables -->
           <div class="fac-wz-step" data-step="1">
+            <div class="fac-data-card">
+              <div class="fac-data-head">
+                <strong>Cliente y descuento</strong>
+                <span class="vc-hint">Fuente: <span class="mono">Pedidos.ClienteId</span> &rarr; <span class="mono">Clientes.Nombre / Clientes.Descuento</span></span>
+              </div>
+              <div class="fac-cliente-grid">
+                <div class="vc-row">
+                  <label for="fac-dt-cliente">Cliente</label>
+                  <div class="fac-cliente-pick">
+                    <input id="fac-dt-cliente-filter" type="search" placeholder="Filtrar clientes..." class="hidden" />
+                    <select id="fac-dt-cliente"></select>
+                    <button id="fac-dt-cliente-load" class="btn" type="button" title="Traer la lista de clientes de la base para poder cambiarlo">Cambiar cliente...</button>
+                  </div>
+                  <div id="fac-dt-cliente-orig" class="fac-orig"></div>
+                </div>
+                <div class="vc-row">
+                  <label for="fac-dt-descuento">Descuento (%)</label>
+                  <input id="fac-dt-descuento" type="number" step="any" class="fac-input-num" />
+                  <div id="fac-dt-descuento-orig" class="fac-orig"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="fac-data-card">
+              <div class="fac-data-head">
+                <strong>Items del pedido</strong>
+                <span class="vc-hint">Fuente: <span class="mono">ItemPedidos.Cantidad</span> (Cantidad &gt; 0) + <span class="mono">Productos.Precio / Productos.BonificacionBase</span>. Edita y se recalcula todo.</span>
+                <button id="fac-dt-reset" class="btn" type="button">Restaurar valores de la base</button>
+              </div>
+              <div class="onesignal-table-wrap fac-calc-wrap">
+                <table class="onesignal-table fac-calc-table fac-dt-table">
+                  <thead>
+                    <tr>
+                      <th>Producto</th>
+                      <th class="fac-num">Precio</th>
+                      <th class="fac-num">Cantidad</th>
+                      <th class="fac-num">Bonif. base</th>
+                      <th class="fac-num">Importe Aux.</th>
+                      <th class="fac-num">Bonificacion</th>
+                      <th class="fac-num">Importe Neto</th>
+                      <th class="fac-num">IVA</th>
+                      <th class="fac-num">Perc. IVA</th>
+                      <th class="fac-num">Perc. URSEA</th>
+                      <th class="fac-num">Redondeo</th>
+                      <th class="fac-num">Total</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="fac-dt-body"></tbody>
+                  <tfoot id="fac-dt-foot"></tfoot>
+                </table>
+              </div>
+              <div id="fac-dt-skipped" class="fac-orig"></div>
+            </div>
+
+            <details class="fac-calc-details fac-formulas">
+              <summary>Como se calcula (formulas)</summary>
+              <ul class="fac-formula-list mono">
+                <li>Importe Aux. = Precio &times; Cantidad</li>
+                <li>Bonificacion = Bonif. base &times; Descuento / 100 &times; Cantidad</li>
+                <li>Importe Neto = Importe Aux. &minus; Bonificacion</li>
+                <li>IVA = Importe Neto &times; 0.22</li>
+                <li>Perc. IVA = 0.22 &times; (0.35 &times; Bonificacion)</li>
+                <li>Perc. URSEA = 0.002 &times; Bonificacion</li>
+                <li>Total sin redondeo = Neto + IVA + Perc. IVA + Perc. URSEA</li>
+                <li>Redondeo = Total sin redondeo &minus; Round(Total sin redondeo) <span class="fac-sub">(redondeo bancario)</span></li>
+                <li>Total = Total sin redondeo &minus; Redondeo</li>
+              </ul>
+            </details>
+          </div>
+
+          <!-- Paso 2: numero de factura -->
+          <div class="fac-wz-step hidden" data-step="2">
             <div class="vc-row">
               <label for="fac-wz-numero">Numero de factura</label>
               <div class="fac-numero-row">
@@ -1347,8 +1480,8 @@
             </div>
           </div>
 
-          <!-- Paso 2: redondeo -->
-          <div class="fac-wz-step hidden" data-step="2">
+          <!-- Paso 3: redondeo -->
+          <div class="fac-wz-step hidden" data-step="3">
             <div class="fac-redondeo-head">
               <strong>Seleccione el tipo de redondeo</strong>
               <span class="vc-hint">totalRedondeo actual: <span id="fac-wz-red-actual" class="mono"></span></span>
@@ -1356,8 +1489,9 @@
             <div id="fac-wz-red-opts" class="fac-redondeo-opts"></div>
           </div>
 
-          <!-- Paso 3: scripts -->
-          <div class="fac-wz-step hidden" data-step="3">
+          <!-- Paso 4: scripts -->
+          <div class="fac-wz-step hidden" data-step="4">
+            <div id="fac-changes-card" class="fac-changes hidden"></div>
             <details class="fac-calc-details">
               <summary>Ver calculos por item</summary>
               <div class="onesignal-table-wrap fac-calc-wrap">
@@ -1563,7 +1697,7 @@
 
         <div id="mg-body" class="hidden">
           <div id="mg-overdue" class="mg-overdue hidden">
-            <h4>&#x26A0;&#xFE0F; Todavia debes esto de meses anteriores</h4>
+            <h4><span class="emoji">&#x26A0;</span> Todavia debes esto de meses anteriores</h4>
             <ul id="mg-overdue-list" class="mg-overdue-list"></ul>
           </div>
 
@@ -1635,7 +1769,7 @@
           <button id="gs-import" class="btn primary" type="button" title="Importar el extracto de movimientos del mes (.xlsx/.xls)">+ Importar mes (Excel)</button>
           <div class="dd-toolbar-right">
             <select id="gs-month-select" class="gs-month-select"></select>
-            <button id="gs-rules" class="btn mini" type="button" title="Agregar o editar reglas de categorizacion">&#x1F3F7;&#xFE0F; Categorias</button>
+            <button id="gs-rules" class="btn mini" type="button" title="Agregar o editar reglas de categorizacion"><span class="emoji">&#x1F3F7;</span> Categorias</button>
             <button id="gs-remove-month" class="btn mini danger hidden" type="button" title="Eliminar el mes seleccionado">Eliminar mes</button>
           </div>
         </div>
@@ -1698,719 +1832,246 @@
       </div>
     </section>
 
-    <section id="view-calistenia" class="view">
+    <section id="view-diskClean" class="view">
       <header class="view-header">
-        <h2>Entrenamiento &middot; Calistenia</h2>
-        <p>Arma, ejecuta y registra rutinas de calistenia (sesiones de hasta 40 min). Todo se guarda local en <code>userData/calistenia.json</code>.</p>
+        <h2>Limpieza de disco</h2>
+        <p>Escanea el disco, rankea lo que mas pesa y detecta basura (desarrollo regenerable, temporales, caches, archivos viejos y grandes) para mandarla a la Papelera. Sin admin: lo que no se puede leer se saltea. Se guarda local en <code>userData/diskCleanup.json</code>.</p>
       </header>
 
+      <div id="dc-loading" class="dd-loading hidden">
+        <span class="os-spinner"></span>
+        <span>Cargando...</span>
+      </div>
+
+      <div id="dc-body">
+        <div class="dc-toolbar">
+          <label class="dc-field dc-field-root">
+            <span>Carpeta / disco</span>
+            <div class="dc-root-row">
+              <input id="dc-root" type="text" class="mono" value="C:\" spellcheck="false" />
+              <button id="dc-pick" class="btn mini" type="button" title="Elegir carpeta">&#x1F4C1;</button>
+            </div>
+          </label>
+          <label class="dc-field">
+            <span>Archivo grande (MB)</span>
+            <input id="dc-min-mb" type="number" min="1" step="10" value="100" />
+          </label>
+          <label class="dc-field">
+            <span>Sin tocar hace (meses)</span>
+            <input id="dc-age" type="number" min="0" step="1" value="6" />
+          </label>
+          <div class="dc-toolbar-actions">
+            <button id="dc-scan" class="btn primary" type="button">Escanear</button>
+            <button id="dc-cancel" class="btn danger hidden" type="button">Cancelar</button>
+          </div>
+        </div>
+
+        <div id="dc-progress" class="dc-progress hidden">
+          <div class="vc-progress-wrap">
+            <div class="vc-progress-bar"><div id="dc-progress-fill" class="emu-fill"></div></div>
+            <div class="vc-progress-meta dc-progress-meta">
+              <span id="dc-progress-pct">0%</span>
+              <span id="dc-progress-counts"></span>
+            </div>
+          </div>
+          <div id="dc-progress-dir" class="dc-progress-dir mono"></div>
+        </div>
+
+        <div id="dc-status" class="dc-status hidden"></div>
+
+        <div id="dc-empty" class="dd-empty hidden">Todavia no escaneaste nada. Elegi el disco (por defecto <code>C:\</code>) y apreta "Escanear". Recorrer el disco entero puede tardar varios minutos.</div>
+
+        <div id="dc-content">
+          <div class="dd-kpis" id="dc-kpis">
+            <div class="dd-kpi" id="dc-kpi-free-card">
+              <span class="dd-kpi-label">Espacio libre</span>
+              <span class="dd-kpi-value" id="dc-kpi-free">-</span>
+              <span class="dc-kpi-sub" id="dc-kpi-free-sub"></span>
+            </div>
+            <div class="dd-kpi">
+              <span class="dd-kpi-label">Escaneado</span>
+              <span class="dd-kpi-value" id="dc-kpi-scanned">-</span>
+              <span class="dc-kpi-sub" id="dc-kpi-scanned-sub"></span>
+            </div>
+            <div class="dd-kpi dd-kpi-warn">
+              <span class="dd-kpi-label">Basura detectada</span>
+              <span class="dd-kpi-value" id="dc-kpi-junk">-</span>
+              <span class="dc-kpi-sub" id="dc-kpi-junk-sub"></span>
+            </div>
+            <div class="dd-kpi dd-kpi-ok">
+              <span class="dd-kpi-label">Liberado (este escaneo)</span>
+              <span class="dd-kpi-value" id="dc-kpi-freed">-</span>
+              <span class="dc-kpi-sub" id="dc-kpi-freed-sub">Vacia la Papelera para recuperarlo</span>
+            </div>
+          </div>
+
+          <div class="dc-tabs">
+            <button class="dc-tab active" data-tab="junk" type="button">Basura detectada</button>
+            <button class="dc-tab" data-tab="common" type="button">Carpetas comunes</button>
+            <button class="dc-tab" data-tab="old" type="button">Viejos y grandes</button>
+            <button class="dc-tab" data-tab="heavy" type="button">Mas pesados</button>
+            <button class="dc-tab" data-tab="bins" type="button">Papeleras</button>
+            <button class="dc-tab" data-tab="history" type="button">Historial</button>
+            <button class="dc-tab" data-tab="exclusions" type="button">No tocar</button>
+          </div>
+
+          <div class="dc-selbar hidden" id="dc-selbar">
+            <span id="dc-sel-info"></span>
+            <button id="dc-sel-trash" class="btn danger mini" type="button">Mover seleccionados a Papelera</button>
+            <button id="dc-sel-perm" class="btn mini dc-btn-perm" type="button" title="Borra sin pasar por la Papelera. No se puede deshacer.">&#x1F525; Borrar permanentemente</button>
+            <button id="dc-sel-clear" class="btn mini" type="button">Deseleccionar</button>
+          </div>
+
+          <div class="dc-tab-panel active" data-panel="junk">
+            <div class="dc-filters" id="dc-junk-filters"></div>
+            <div id="dc-junk-list"></div>
+          </div>
+
+          <div class="dc-tab-panel" data-panel="common">
+            <p class="dc-hint">Tus carpetas de usuario. Entra a cualquiera para ver <strong>todas</strong> sus subcarpetas y archivos ordenados por tamano (se analiza al abrirla). Las que tienen basura detectada en el ultimo escaneo se marcan.</p>
+            <div id="dc-common-cards" class="dc-common-cards"></div>
+            <div id="dc-browse" class="dc-browse hidden">
+              <div class="dc-browse-head">
+                <div id="dc-browse-crumbs" class="dc-breadcrumb"></div>
+                <div class="dc-browse-actions">
+                  <span id="dc-browse-total" class="dc-dim"></span>
+                  <button id="dc-browse-refresh" class="btn mini" type="button" title="Volver a analizar esta carpeta">&#x21BB;</button>
+                  <button id="dc-browse-open" class="btn mini" type="button" title="Abrir en el Explorador">&#x1F4C2;</button>
+                </div>
+              </div>
+              <div id="dc-browse-loading" class="dc-browse-loading hidden">
+                <span class="os-spinner"></span>
+                <span id="dc-browse-loading-text">Analizando...</span>
+              </div>
+              <div class="onesignal-table-wrap">
+                <table class="onesignal-table dc-table">
+                  <thead><tr><th class="dc-col-check"><input type="checkbox" id="dc-browse-all" title="Seleccionar todo lo de esta carpeta" /></th><th>Nombre</th><th class="dc-col-bar"></th><th class="dc-col-num">Tamano</th><th class="dc-col-num">Archivos</th><th>Modificado</th><th></th></tr></thead>
+                  <tbody id="dc-browse-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="dc-tab-panel" data-panel="old">
+            <p class="dc-hint">Archivos de mas de <strong id="dc-old-mb">100</strong> MB que no se modifican hace mas de <strong id="dc-old-months">6</strong> meses. Los marcados como <em>instalador/comprimido</em> suelen ser descargas olvidadas.</p>
+            <div class="onesignal-table-wrap">
+              <table class="onesignal-table dc-table">
+                <thead><tr><th class="dc-col-check"><input type="checkbox" id="dc-old-all" /></th><th>Archivo</th><th class="dc-col-num">Tamano</th><th>Modificado</th><th></th></tr></thead>
+                <tbody id="dc-old-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="dc-tab-panel" data-panel="heavy">
+            <div class="dc-heavy">
+              <div class="dc-heavy-col">
+                <h4>Carpetas (click para entrar)</h4>
+                <div id="dc-breadcrumb" class="dc-breadcrumb"></div>
+                <div id="dc-tree"></div>
+              </div>
+              <div class="dc-heavy-col">
+                <h4>Archivos mas pesados</h4>
+                <div class="onesignal-table-wrap">
+                  <table class="onesignal-table dc-table">
+                    <thead><tr><th class="dc-col-check"></th><th>Archivo</th><th class="dc-col-num">Tamano</th><th></th></tr></thead>
+                    <tbody id="dc-top-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="dc-tab-panel" data-panel="bins">
+            <div class="dc-panel-head">
+              <p class="dc-hint">Papeleras de reciclaje de <strong>todos</strong> los usuarios de la maquina, en todos los discos. Lo que esta en la Papelera sigue ocupando espacio. Vaciar la de otro usuario pide permisos de administrador (UAC) y es <strong>definitivo</strong>.</p>
+              <div class="dc-browse-actions">
+                <button id="dc-bins-list" class="btn mini" type="button">Analizar</button>
+                <button id="dc-bins-list-admin" class="btn mini" type="button" title="Pide UAC. Necesario si alguna papelera no se puede leer.">&#x1F6E1; Analizar como admin</button>
+              </div>
+            </div>
+            <div id="dc-bins-loading" class="dc-browse-loading hidden"><span class="os-spinner"></span><span id="dc-bins-loading-text">Analizando papeleras...</span></div>
+            <div id="dc-bins-errors" class="dc-status error hidden"></div>
+            <div class="onesignal-table-wrap">
+              <table class="onesignal-table dc-table">
+                <thead><tr><th class="dc-col-check"><input type="checkbox" id="dc-bins-all" /></th><th>Usuario</th><th>Disco</th><th class="dc-col-num">Elementos</th><th class="dc-col-num">Tamano</th></tr></thead>
+                <tbody id="dc-bins-tbody"><tr><td colspan="5" class="dc-dim">Apreta "Analizar" para ver las papeleras.</td></tr></tbody>
+              </table>
+            </div>
+            <div class="dc-bins-foot">
+              <span id="dc-bins-sel" class="dc-dim"></span>
+              <button id="dc-bins-empty" class="btn mini dc-btn-perm" type="button" disabled>&#x1F525; Vaciar seleccionadas</button>
+            </div>
+          </div>
+
+          <div class="dc-tab-panel" data-panel="history">
+            <div class="dc-panel-head">
+              <p class="dc-hint">Un resumen por escaneo: cuanto habia libre, cuanta basura se detecto y cuanto mandaste a la Papelera.</p>
+              <button id="dc-history-clear" class="btn mini" type="button">Borrar historial</button>
+            </div>
+            <div class="onesignal-table-wrap">
+              <table class="onesignal-table dc-table">
+                <thead><tr><th>Fecha</th><th>Raiz</th><th class="dc-col-num">Libre</th><th class="dc-col-num">Escaneado</th><th class="dc-col-num">Basura</th><th class="dc-col-num">Liberado</th><th class="dc-col-num">Duracion</th></tr></thead>
+                <tbody id="dc-history-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="dc-tab-panel" data-panel="exclusions">
+            <p class="dc-hint">Carpetas marcadas como "no tocar": se siguen sumando al tamano, pero nunca aparecen como basura ni como archivos viejos.</p>
+            <form id="dc-excl-form" class="dc-excl-form">
+              <input id="dc-excl-input" type="text" class="mono" placeholder="C:\Users\yo\source\repos\proyecto-importante" spellcheck="false" />
+              <button class="btn primary mini" type="submit">Agregar</button>
+            </form>
+            <div id="dc-excl-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-calistenia" class="view tr-view">
       <div id="cali-loading" class="dd-loading hidden">
         <span class="os-spinner"></span>
         <span>Cargando entrenamiento...</span>
       </div>
-
-      <!-- ============ HOME (dashboard) ============ -->
-      <div class="cali-screen" data-screen="home">
-        <div class="cali-home-top">
-          <div>
-            <h3 class="cali-home-title">Tu entrenamiento</h3>
-            <p class="cali-home-sub">Calistenia &middot; sesiones de hasta 40 min</p>
-          </div>
-          <button class="cali-sound-btn" data-sound-toggle type="button" title="Activar/desactivar sonido"></button>
-        </div>
-
-        <!-- En progreso (sesion activa o estado vacio) -->
-        <section id="cali-hero" class="cali-hero"></section>
-
-        <!-- Sugerencias de progresion -->
-        <section id="cali-suggestions" class="cali-suggestions hidden"></section>
-
-        <!-- Accesos del modulo -->
-        <div class="cali-dash">
-          <button class="cali-tile" data-go="rutina" type="button">
-            <span class="cali-tile-icon">&#x25B6;</span>
-            <span class="cali-tile-title">Iniciar rutina</span>
-            <span class="cali-tile-desc">Elegi una rutina y arranca</span>
-          </button>
-          <button class="cali-tile" data-go="quick" type="button">
-            <span class="cali-tile-icon">&#x26A1;</span>
-            <span class="cali-tile-title">Entreno rapido</span>
-            <span class="cali-tile-desc">Por tiempo: 10 a 40 min</span>
-          </button>
-          <button class="cali-tile" data-go="emom" type="button">
-            <span class="cali-tile-icon">&#x267E;</span>
-            <span class="cali-tile-title">EMOM</span>
-            <span class="cali-tile-desc">Por minuto, abierto o random</span>
-          </button>
-          <button class="cali-tile" data-go="templates" type="button">
-            <span class="cali-tile-icon">&#x1F5C2;</span>
-            <span class="cali-tile-title">Plantillas</span>
-            <span class="cali-tile-desc">Rutinas prearmadas por foco</span>
-          </button>
-          <button class="cali-tile" data-go="free" type="button">
-            <span class="cali-tile-icon">&#x1F3CB;</span>
-            <span class="cali-tile-title">Ejercicio libre</span>
-            <span class="cali-tile-desc">Registra series sueltas</span>
-          </button>
-          <button class="cali-tile" data-go="videos" type="button">
-            <span class="cali-tile-icon">&#x1F4FA;</span>
-            <span class="cali-tile-title">Rutinas en video</span>
-            <span class="cali-tile-desc">Links de YouTube para seguir</span>
-          </button>
-          <button class="cali-tile" data-go="new" type="button">
-            <span class="cali-tile-icon">&#x2795;</span>
-            <span class="cali-tile-title">Nueva rutina</span>
-            <span class="cali-tile-desc">Arma tu propia rutina</span>
-          </button>
-          <button class="cali-tile" data-go="exercises" type="button">
-            <span class="cali-tile-icon">&#x1F4CB;</span>
-            <span class="cali-tile-title">Ejercicios</span>
-            <span class="cali-tile-desc">Gestiona y crea variantes</span>
-          </button>
-          <button class="cali-tile" data-go="history" type="button">
-            <span class="cali-tile-icon">&#x1F4DC;</span>
-            <span class="cali-tile-title">Historial</span>
-            <span class="cali-tile-desc">Tus sesiones por dia</span>
-          </button>
-          <button class="cali-tile" data-go="calendar" type="button">
-            <span class="cali-tile-icon">&#x1F5D3;</span>
-            <span class="cali-tile-title">Calendario</span>
-            <span class="cali-tile-desc">Cumplimiento mensual</span>
-          </button>
-          <button class="cali-tile" data-go="stats" type="button">
-            <span class="cali-tile-icon">&#x1F4C8;</span>
-            <span class="cali-tile-title">Estadisticas</span>
-            <span class="cali-tile-desc">Metricas y graficos</span>
-          </button>
-        </div>
-
-        <!-- Resumen de la semana -->
-        <h3 class="cali-section-title">Esta semana</h3>
-        <div class="cali-summary">
-          <div class="cali-kpis">
-            <div class="cali-kpi-card cali-kpi-accent"><span class="cali-kpi-ico">&#x1F4C5;</span><div><span class="cali-kpi-num" id="cali-kpi-days">0</span><span class="cali-kpi-cap">dias entrenados</span></div></div>
-            <div class="cali-kpi-card"><span class="cali-kpi-ico">&#x23F1;</span><div><span class="cali-kpi-num" id="cali-kpi-minutes">0</span><span class="cali-kpi-cap">minutos</span></div></div>
-            <div class="cali-kpi-card"><span class="cali-kpi-ico">&#x1F525;</span><div><span class="cali-kpi-num" id="cali-kpi-streak">0</span><span class="cali-kpi-cap">racha (dias)</span></div></div>
-            <div class="cali-kpi-card"><span class="cali-kpi-ico">&#x2705;</span><div><span class="cali-kpi-num" id="cali-kpi-completed">0</span><span class="cali-kpi-cap">completadas</span></div></div>
-          </div>
-          <div class="cali-charts">
-            <div class="cali-chart-card">
-              <div class="cali-chart-head"><h4>Minutos por dia</h4></div>
-              <div id="cali-chart-week" class="cali-bars"></div>
-            </div>
-            <div class="cali-chart-card cali-goal-card">
-              <div class="cali-chart-head"><h4>Objetivo semanal</h4>
-                <label class="cali-goal-edit">meta <input id="cali-goal-input" type="number" min="1" max="14" value="4" /></label>
-              </div>
-              <div id="cali-chart-goal" class="cali-donut-wrap"></div>
-            </div>
-          </div>
-        </div>
-        <p id="cali-mostdone" class="cali-mostdone"></p>
-
-        <!-- Mis rutinas -->
-        <div class="cali-routines-head">
-          <h3 class="cali-section-title">Mis rutinas</h3>
-          <div class="cali-routines-head-actions">
-            <select id="cali-tpl-select" title="Crear rutina desde una plantilla"><option value="">Plantilla rapida...</option></select>
-            <button id="cali-gen-week" class="btn" type="button" title="Genera una rutina semanal sugerida (editable)">&#x1F4C5; Plan semanal</button>
-            <button id="cali-new" class="btn primary" type="button">+ Nueva rutina</button>
-          </div>
-        </div>
-        <div id="cali-routines" class="cali-routines"></div>
-        <div id="cali-routines-empty" class="cali-empty hidden">
-          <span class="cali-empty-ico">&#x1F3CB;</span>
-          <p>No tenes rutinas todavia.</p>
-          <span class="cali-empty-hint">Crea una con "+ Nueva rutina", usa una plantilla rapida o genera un plan semanal.</span>
-        </div>
-
-        <div id="cali-week-card" class="cali-week hidden">
-          <div class="cali-week-head">
-            <h3>Plan semanal</h3>
-            <div class="cali-week-actions">
-              <button id="cali-week-regen" class="btn mini" type="button">Regenerar</button>
-              <button id="cali-week-del" class="btn mini danger" type="button">Quitar plan</button>
-            </div>
-          </div>
-          <div id="cali-week-days" class="cali-week-days"></div>
-        </div>
-      </div>
-
-      <!-- ============ EDITOR ============ -->
-      <div class="cali-screen hidden" data-screen="editor">
-        <div class="cali-runner-top">
-          <button id="cali-ed-back" class="btn" type="button">&#x2190; Volver</button>
-          <h3 id="cali-ed-title">Nueva rutina</h3>
-        </div>
-
-        <div class="cali-card cali-editor">
-          <div class="vc-row">
-            <label for="cali-ed-name">Nombre de la rutina</label>
-            <input id="cali-ed-name" type="text" placeholder="Ej: Empuje rapido" maxlength="80" />
-          </div>
-
-          <div class="cali-kind-tabs">
-            <button type="button" class="cali-kind-tab active" data-kind="standard">Rutina por series</button>
-            <button type="button" class="cali-kind-tab" data-kind="emom">EMOM</button>
-          </div>
-
-          <!-- Editor estandar -->
-          <div class="cali-kind-panel" data-kind-panel="standard">
-            <div class="cali-rest-defaults">
-              <label class="cali-inline-field"><span class="vc-hint">Descanso global series (s)</span>
-                <input id="cali-ed-rest-set" type="number" min="0" value="45" /></label>
-              <label class="cali-inline-field"><span class="vc-hint">Descanso global ejercicios (s)</span>
-                <input id="cali-ed-rest-ex" type="number" min="0" value="75" /></label>
-              <button id="cali-ed-rest-apply" class="btn mini" type="button" title="Aplicar estos descansos a todos los ejercicios de la rutina">Aplicar a todos</button>
-            </div>
-            <div class="cali-add-ex">
-              <select id="cali-ed-ex-select"></select>
-              <button id="cali-ed-add-ex" class="btn primary" type="button">+ Agregar ejercicio</button>
-            </div>
-            <div class="onesignal-table-wrap">
-              <table class="onesignal-table cali-items-table">
-                <thead>
-                  <tr>
-                    <th>Ejercicio</th>
-                    <th class="cali-col-num">Series</th>
-                    <th class="cali-col-num">Reps</th>
-                    <th class="cali-col-num">Tiempo (s)</th>
-                    <th class="cali-col-num">Desc. series (s)</th>
-                    <th class="cali-col-num">Desc. ejercicio (s)</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody id="cali-ed-items"></tbody>
-              </table>
-            </div>
-            <p id="cali-ed-items-empty" class="cali-hint">Agrega ejercicios desde el selector de arriba.</p>
-          </div>
-
-          <!-- Editor EMOM -->
-          <div class="cali-kind-panel hidden" data-kind-panel="emom">
-            <p class="cali-hint">EMOM (Every Minute On the Minute): cada minuto haces el ejercicio asignado (rota por la lista) y descansas lo que sobre del minuto.</p>
-            <div class="vc-row cali-emom-total">
-              <label for="cali-ed-emom-mins">Duracion total (minutos)</label>
-              <input id="cali-ed-emom-mins" type="number" min="1" max="40" value="10" />
-            </div>
-            <div class="cali-add-ex">
-              <select id="cali-ed-emom-select"></select>
-              <button id="cali-ed-emom-add" class="btn primary" type="button">+ Agregar ejercicio/minuto</button>
-            </div>
-            <div class="onesignal-table-wrap">
-              <table class="onesignal-table cali-items-table">
-                <thead>
-                  <tr><th>Ejercicio por minuto</th><th class="cali-col-num">Reps</th><th></th></tr>
-                </thead>
-                <tbody id="cali-ed-emom-items"></tbody>
-              </table>
-            </div>
-            <p id="cali-ed-emom-empty" class="cali-hint">Agrega al menos un ejercicio por minuto.</p>
-          </div>
-
-          <div id="cali-ed-duration" class="cali-duration"></div>
-          <div id="cali-ed-status" class="status" aria-live="polite"></div>
-
-          <div class="modal-actions">
-            <button id="cali-ed-cancel" class="btn" type="button">Cancelar</button>
-            <button id="cali-ed-save" class="btn primary" type="button">Guardar rutina</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- ============ GESTION DE EJERCICIOS ============ -->
-      <div class="cali-screen hidden" data-screen="exercises">
-        <div class="cali-runner-top">
-          <button id="cali-ex-back" class="btn" type="button">&#x2190; Volver</button>
-          <h3>Gestion de ejercicios</h3>
-          <button id="cali-ex-new" class="btn primary" type="button">+ Nuevo ejercicio</button>
-        </div>
-
-        <div class="cali-filters">
-          <label class="cali-inline-field"><span class="vc-hint">Grupo</span>
-            <select id="cali-exf-muscle"><option value="">Todos</option></select></label>
-          <label class="cali-inline-field"><span class="vc-hint">Dificultad</span>
-            <select id="cali-exf-level"><option value="">Todas</option></select></label>
-          <label class="cali-inline-field"><span class="vc-hint">Tipo</span>
-            <select id="cali-exf-type"><option value="">Todos</option></select></label>
-          <label class="cali-inline-field"><span class="vc-hint">Ordenar por</span>
-            <select id="cali-exf-sort">
-              <option value="default">Grupo y progresion</option>
-              <option value="name">Nombre</option>
-              <option value="difficulty">Dificultad</option>
-              <option value="muscle">Grupo muscular</option>
-              <option value="lastUsed">Ultimo uso</option>
-            </select></label>
-          <label class="cali-inline-field cali-filter-search"><span class="vc-hint">Buscar</span>
-            <input id="cali-exf-search" type="text" placeholder="nombre..." /></label>
-          <label class="vc-check"><input id="cali-exf-fav" type="checkbox" /> <span>Solo favoritos</span></label>
-          <label class="vc-check"><input id="cali-exf-inactive" type="checkbox" /> <span>Ver inactivos</span></label>
-        </div>
-
-        <div id="cali-ex-list" class="cali-ex-list"></div>
-        <div id="cali-ex-empty" class="dd-empty hidden">No hay ejercicios para ese filtro.</div>
-      </div>
-
-      <!-- ============ EMOM RANDOM (config) ============ -->
-      <div class="cali-screen hidden" data-screen="emomRandom">
-        <div class="cali-runner-top">
-          <button id="cali-er-back" class="btn" type="button">&#x2190; Volver</button>
-          <h3>EMOM abierto</h3>
-        </div>
-        <div class="cali-card">
-          <p class="cali-hint">Cada minuto te muestra el ejercicio asignado (rota en orden) y descansas lo que sobre. En modo <strong>abierto</strong> corre sin limite hasta que lo cortes y cada minuto empezado cuenta como serie (parar en 9:15 = 10 series). En <strong>duracion fija</strong> termina solo al llegar a los minutos elegidos.</p>
-          <div class="cali-er-grid">
-            <label class="cali-inline-field"><span class="vc-hint">Modo</span>
-              <select id="cali-er-mode">
-                <option value="open">Abierto (sin limite)</option>
-                <option value="fixed">Duracion fija</option>
-              </select></label>
-            <label class="cali-inline-field hidden" id="cali-er-mins-field"><span class="vc-hint">Duracion (min)</span>
-              <input id="cali-er-mins" type="number" min="1" max="60" value="12" /></label>
-            <label class="cali-inline-field"><span class="vc-hint">Reps por ejercicio</span>
-              <input id="cali-er-reps" type="number" min="1" max="100" value="10" /></label>
-            <label class="cali-inline-field"><span class="vc-hint">Dificultad</span>
-              <select id="cali-er-level"><option value="">Todas</option></select></label>
-            <label class="cali-inline-field"><span class="vc-hint">Grupo muscular</span>
-              <select id="cali-er-muscle"><option value="">Todos</option></select></label>
-          </div>
-          <div class="cali-er-pool-head">
-            <strong>Ejercicios</strong>
-            <div class="cali-er-pool-tools">
-              <label class="cali-chip-check"><input id="cali-er-random" type="checkbox" /> &#x1F3B2; Random por dificultad</label>
-              <button id="cali-er-all" class="btn mini" type="button">Usar todos</button>
-              <button id="cali-er-none" class="btn mini" type="button">Ninguno</button>
-              <span class="vc-hint" id="cali-er-count">0 seleccionados</span>
-            </div>
-          </div>
-          <div id="cali-er-pool" class="cali-er-pool"></div>
-          <div id="cali-er-status" class="status" aria-live="polite"></div>
-          <div class="cali-er-foot">
-            <button class="cali-sound-btn" data-sound-toggle type="button" title="Sonido"></button>
-            <button id="cali-er-start" class="btn primary cali-big" type="button">&#x25B6; Empezar EMOM</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- ============ EJERCICIO LIBRE ============ -->
-      <div class="cali-screen hidden" data-screen="free">
-        <div class="cali-runner-top">
-          <button id="cali-free-back" class="btn" type="button">&#x2190; Volver</button>
-          <h3>Ejercicio libre</h3>
-        </div>
-        <div class="cali-card">
-          <p class="cali-hint">Registra series sueltas de un ejercicio sin crear una rutina. Cargá cada serie y guardá la sesion al terminar.</p>
-          <div class="cali-free-grid">
-            <label class="cali-inline-field cali-free-ex"><span class="vc-hint">Ejercicio</span>
-              <select id="cali-free-ex"></select></label>
-            <label class="cali-inline-field"><span class="vc-hint">Reps</span>
-              <input id="cali-free-reps" type="number" min="0" value="10" /></label>
-            <label class="cali-inline-field"><span class="vc-hint">Tiempo (s)</span>
-              <input id="cali-free-time" type="number" min="0" value="0" /></label>
-            <button id="cali-free-add" class="btn primary" type="button">+ Agregar serie</button>
-          </div>
-          <div class="onesignal-table-wrap">
-            <table class="onesignal-table cali-items-table">
-              <thead><tr><th>#</th><th>Ejercicio</th><th class="cali-col-num">Reps</th><th class="cali-col-num">Tiempo (s)</th><th></th></tr></thead>
-              <tbody id="cali-free-sets"></tbody>
-            </table>
-          </div>
-          <p id="cali-free-empty" class="cali-hint">Todavia no agregaste series.</p>
-          <div class="modal-actions">
-            <button id="cali-free-finish" class="btn primary" type="button">Finalizar y registrar</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- ============ ENTRENO RAPIDO ============ -->
-      <div class="cali-screen hidden" data-screen="quick">
-        <div class="cali-runner-top">
-          <button id="cali-q-back" class="btn" type="button">&#x2190; Volver</button>
-          <h3>Entreno rapido</h3>
-        </div>
-        <div class="cali-card">
-          <p class="cali-hint">Decinos cuanto tiempo tenes y armamos una rutina acorde. No supera el tiempo elegido y se puede ejecutar o guardar.</p>
-          <label class="vc-hint">¿Cuanto tiempo tenes?</label>
-          <div class="cali-q-durs">
-            <button class="cali-q-dur" data-min="10" type="button">10 min</button>
-            <button class="cali-q-dur on" data-min="20" type="button">20 min</button>
-            <button class="cali-q-dur" data-min="30" type="button">30 min</button>
-            <button class="cali-q-dur" data-min="40" type="button">40 min</button>
-          </div>
-          <div class="cali-q-grid">
-            <label class="cali-inline-field"><span class="vc-hint">Foco</span><select id="cali-q-focus"></select></label>
-            <label class="cali-inline-field"><span class="vc-hint">Nivel</span><select id="cali-q-level"></select></label>
-            <button id="cali-q-generate" class="btn primary" type="button">Generar</button>
-          </div>
-          <div id="cali-q-preview" class="cali-q-preview"></div>
-          <div id="cali-q-status" class="status" aria-live="polite"></div>
-          <div class="cali-er-foot">
-            <button class="cali-sound-btn" data-sound-toggle type="button" title="Sonido"></button>
-            <button id="cali-q-save" class="btn" type="button" disabled>&#x1F4BE; Guardar rutina</button>
-            <button id="cali-q-start" class="btn primary cali-big" type="button" disabled>&#x25B6; Empezar</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- ============ PLANTILLAS ============ -->
-      <div class="cali-screen hidden" data-screen="templates">
-        <div class="cali-runner-top">
-          <button id="cali-tpl-back" class="btn" type="button">&#x2190; Volver</button>
-          <h3>Plantillas / rutinas prearmadas</h3>
-        </div>
-        <div class="cali-filters">
-          <label class="cali-inline-field"><span class="vc-hint">Foco</span><select id="cali-tplf-focus"><option value="">Todos los focos</option></select></label>
-          <label class="cali-inline-field"><span class="vc-hint">Nivel</span><select id="cali-tplf-level"><option value="">Todos los niveles</option></select></label>
-          <label class="cali-inline-field"><span class="vc-hint">Estilo</span><select id="cali-tplf-style"><option value="">Todos los estilos</option></select></label>
-          <span id="cali-tpl-count" class="badge"></span>
-        </div>
-        <div id="cali-tpl-list" class="cali-routines"></div>
-        <div id="cali-tpl-empty" class="cali-empty hidden"><span class="cali-empty-ico">&#x1F5C2;</span><p>No hay plantillas para ese filtro.</p></div>
-      </div>
-
-      <!-- ============ RUNNER (series) ============ -->
-      <div class="cali-screen hidden" data-screen="runner">
-        <div class="cali-runner-top">
-          <button id="cali-run-exit" class="btn" type="button">&#x2715; Salir</button>
-          <h3 id="cali-run-name">Rutina</h3>
-          <span class="badge" id="cali-run-progress">0 / 0</span>
-          <span class="cali-run-clock" id="cali-run-clock">00:00</span>
-          <button class="cali-sound-btn cali-sound-sm" data-sound-toggle type="button" title="Sonido"></button>
-        </div>
-
-        <div class="cali-run-overall"><div id="cali-run-overall-fill" class="cali-run-overall-fill"></div></div>
-
-        <div id="cali-run-stage" class="cali-stage">
-          <div class="cali-stage-kind" id="cali-run-kind">Ejercicio</div>
-          <div class="cali-stage-name" id="cali-run-exname">—</div>
-          <div class="cali-stage-set" id="cali-run-set"></div>
-          <div class="cali-stage-target" id="cali-run-target">—</div>
-          <div class="cali-stage-timer" id="cali-run-timer">00:00</div>
-          <div class="cali-stage-next" id="cali-run-next"></div>
-        </div>
-
-        <div class="cali-run-controls">
-          <button id="cali-run-done" class="btn primary cali-big" type="button">Listo (siguiente)</button>
-          <button id="cali-run-pause" class="btn cali-big" type="button">Pausar</button>
-          <button id="cali-run-skip" class="btn" type="button">Saltar</button>
-          <button id="cali-run-finish" class="btn danger" type="button">Finalizar</button>
-        </div>
-
-        <h4 class="cali-section-title">Ejercicios de la rutina</h4>
-        <div id="cali-run-cards" class="cali-run-cards"></div>
-      </div>
-
-      <!-- ============ EMOM RUNNER ============ -->
-      <div class="cali-screen hidden" data-screen="emom">
-        <div class="cali-runner-top">
-          <button id="cali-emom-exit" class="btn" type="button">&#x2715; Salir</button>
-          <h3 id="cali-emom-name">EMOM</h3>
-          <span class="badge" id="cali-emom-progress">Min 0 / 0</span>
-          <span class="cali-run-clock" id="cali-emom-clock">00:00</span>
-          <button class="cali-sound-btn cali-sound-sm" data-sound-toggle type="button" title="Sonido"></button>
-        </div>
-
-        <div class="cali-stage cali-stage-emom">
-          <div class="cali-stage-kind">Minuto <span id="cali-emom-minute">1</span></div>
-          <div class="cali-stage-name" id="cali-emom-exname">—</div>
-          <div class="cali-stage-target" id="cali-emom-reps">—</div>
-          <div class="cali-stage-timer cali-emom-timer" id="cali-emom-timer">60</div>
-          <div class="cali-stage-sub">restante del minuto</div>
-          <div class="cali-stage-next" id="cali-emom-next"></div>
-        </div>
-
-        <div class="cali-run-controls">
-          <button id="cali-emom-pause" class="btn primary cali-big" type="button">Pausar</button>
-          <button id="cali-emom-skip" class="btn" type="button">Saltar minuto</button>
-          <button id="cali-emom-finish" class="btn danger" type="button">Finalizar</button>
-        </div>
-      </div>
-
-      <!-- ============ RUTINAS EN VIDEO ============ -->
-      <div class="cali-screen hidden" data-screen="videos">
-        <div class="cali-runner-top">
-          <button id="cali-vid-back" class="btn" type="button">&#x2190; Volver</button>
-          <h3>Rutinas en video</h3>
-        </div>
-        <p class="cali-home-sub">Guarda links de YouTube y marca "Hice la rutina" cuando la completes: cuenta en tu calendario, racha e historial.</p>
-
-        <form id="cali-vid-form" class="cali-vid-form">
-          <input type="hidden" id="cali-vid-id" />
-          <div class="cali-vid-form-row">
-            <input id="cali-vid-title" type="text" placeholder="Titulo (ej: Full body 20 min)" maxlength="120" />
-            <input id="cali-vid-url" type="url" placeholder="Link de YouTube (https://...)" />
-          </div>
-          <input id="cali-vid-note" type="text" placeholder="Nota opcional (foco, dificultad, etc.)" maxlength="200" />
-          <div class="cali-vid-form-actions">
-            <button type="submit" class="btn primary" id="cali-vid-save">+ Agregar rutina</button>
-            <button type="button" class="btn hidden" id="cali-vid-cancel">Cancelar edicion</button>
-          </div>
-        </form>
-
-        <div id="cali-vid-list" class="cali-vid-list"></div>
-        <div id="cali-vid-empty" class="cali-empty hidden">
-          <span class="cali-empty-ico">&#x1F4FA;</span>
-          <p>No guardaste ninguna rutina en video todavia.</p>
-          <span class="cali-empty-hint">Pega un link de YouTube arriba para empezar.</span>
-        </div>
-      </div>
-
-      <!-- ============ HISTORY ============ -->
-      <div class="cali-screen hidden" data-screen="history">
-        <div class="cali-runner-top">
-          <button id="cali-hist-back" class="btn" type="button">&#x2190; Volver</button>
-          <h3>Historial de entrenamientos</h3>
-          <button id="cali-hist-clear" class="btn mini danger" type="button">Vaciar historial</button>
-        </div>
-        <div class="dd-kpis cali-hist-kpis">
-          <div class="dd-kpi dd-kpi-ok"><span class="dd-kpi-label">Dias esta semana</span><span class="dd-kpi-value" id="cali-hist-days">0</span></div>
-          <div class="dd-kpi"><span class="dd-kpi-label">Racha</span><span class="dd-kpi-value" id="cali-hist-streak">0 &#x1F525;</span></div>
-          <div class="dd-kpi"><span class="dd-kpi-label">Sesiones totales</span><span class="dd-kpi-value" id="cali-hist-total">0</span></div>
-        </div>
-        <div id="cali-hist-list" class="cali-hist-list"></div>
-        <div id="cali-hist-empty" class="dd-empty hidden">Todavia no registraste ninguna sesion. Ejecuta una rutina para empezar.</div>
-      </div>
-
-      <!-- ============ CALENDARIO ============ -->
-      <div class="cali-screen hidden" data-screen="calendar">
-        <div class="cali-runner-top">
-          <button id="cali-cal-back" class="btn" type="button">&#x2190; Volver</button>
-          <h3>Calendario de cumplimiento</h3>
-        </div>
-        <div class="cali-cal-nav">
-          <button id="cali-cal-prev" class="btn mini" type="button">&#x2190;</button>
-          <strong id="cali-cal-label"></strong>
-          <button id="cali-cal-next" class="btn mini" type="button">&#x2192;</button>
-        </div>
-        <div class="cali-cal-legend">
-          <span><span class="cali-dot cali-dot-ok"></span> Completada</span>
-          <span><span class="cali-dot cali-dot-partial"></span> Incompleta</span>
-          <span><span class="cali-dot cali-dot-cancel"></span> Cancelada</span>
-        </div>
-        <div class="cali-cal-grid-head">
-          <span>Lu</span><span>Ma</span><span>Mi</span><span>Ju</span><span>Vi</span><span>Sa</span><span>Do</span>
-        </div>
-        <div id="cali-cal-grid" class="cali-cal-grid"></div>
-      </div>
-
-      <!-- ============ PROGRESO / STATS ============ -->
-      <div class="cali-screen hidden" data-screen="stats">
-        <div class="cali-runner-top">
-          <button id="cali-stats-back" class="btn" type="button">&#x2190; Volver</button>
-          <h3>Estadisticas</h3>
-          <button id="cali-stats-cal" class="btn" type="button">&#x1F5D3; Calendario</button>
-        </div>
-
-        <div class="cali-kpis cali-kpis-6">
-          <div class="cali-kpi-card cali-kpi-accent"><span class="cali-kpi-ico">&#x1F3CB;</span><div><span class="cali-kpi-num" id="cali-st-week">0</span><span class="cali-kpi-cap">sesiones (semana)</span></div></div>
-          <div class="cali-kpi-card"><span class="cali-kpi-ico">&#x23F1;</span><div><span class="cali-kpi-num" id="cali-st-min">0</span><span class="cali-kpi-cap">minutos (semana)</span></div></div>
-          <div class="cali-kpi-card"><span class="cali-kpi-ico">&#x1F4C5;</span><div><span class="cali-kpi-num" id="cali-st-days">0</span><span class="cali-kpi-cap">dias (semana)</span></div></div>
-          <div class="cali-kpi-card"><span class="cali-kpi-ico">&#x1F525;</span><div><span class="cali-kpi-num" id="cali-st-streak">0</span><span class="cali-kpi-cap">racha (dias)</span></div></div>
-          <div class="cali-kpi-card"><span class="cali-kpi-ico">&#x2705;</span><div><span class="cali-kpi-num" id="cali-st-completed">0</span><span class="cali-kpi-cap">completadas (total)</span></div></div>
-          <div class="cali-kpi-card"><span class="cali-kpi-ico">&#x1F3C6;</span><div><span class="cali-kpi-num cali-kpi-sm" id="cali-st-most">—</span><span class="cali-kpi-cap">mas realizado</span></div></div>
-        </div>
-
-        <div class="cali-charts">
-          <div class="cali-chart-card">
-            <div class="cali-chart-head"><h4>Minutos por dia (semana)</h4></div>
-            <div id="cali-st-bars" class="cali-bars"></div>
-          </div>
-          <div class="cali-chart-card cali-goal-card">
-            <div class="cali-chart-head"><h4>Objetivo semanal</h4>
-              <label class="cali-goal-edit">meta <input id="cali-st-goal" type="number" min="1" max="14" value="4" /></label>
-            </div>
-            <div id="cali-st-donut" class="cali-donut-wrap"></div>
-          </div>
-        </div>
-
-        <h4 class="cali-section-title">Mejores marcas por ejercicio</h4>
-        <div id="cali-st-prog" class="cali-prog-list"></div>
-        <div id="cali-st-prog-empty" class="cali-empty hidden">
-          <span class="cali-empty-ico">&#x1F4C8;</span>
-          <p>Todavia no hay marcas.</p>
-          <span class="cali-empty-hint">Al registrar sesiones se calculan tus maximos por ejercicio.</span>
-        </div>
-      </div>
-
       <div id="cali-status" class="status" aria-live="polite"></div>
+
+      <!-- Cada pantalla la pinta calisteniaView.js (contenedores vacios). -->
+      <div class="tr-screen" data-screen="home"></div>
+      <div class="tr-screen hidden" data-screen="start"></div>
+      <div class="tr-screen hidden" data-screen="quick"></div>
+      <div class="tr-screen hidden" data-screen="stopwatch"></div>
+      <div class="tr-screen hidden" data-screen="routines"></div>
+      <div class="tr-screen hidden" data-screen="builder"></div>
+      <div class="tr-screen hidden" data-screen="exercises"></div>
+      <div class="tr-screen hidden" data-screen="templates"></div>
+      <div class="tr-screen hidden" data-screen="history"></div>
+      <div class="tr-screen hidden" data-screen="calendar"></div>
+      <div class="tr-screen hidden" data-screen="stats"></div>
+      <div class="tr-screen hidden" data-screen="plan"></div>
+      <div class="tr-screen hidden" data-screen="videos"></div>
+      <div class="tr-screen hidden" data-screen="free"></div>
+      <div class="tr-screen tr-player hidden" data-screen="player"></div>
+
+      <!-- Cuenta regresiva 3-2-1 -->
+      <div id="cali-countdown" class="tr-countdown hidden" aria-live="assertive">
+        <span id="cali-countdown-num" class="tr-countdown-num">3</span>
+      </div>
+
+      <!-- Host de modales (se apilan: selector de ejercicios sobre el constructor, etc.) -->
+      <div id="cali-modals"></div>
     </section>
-
-    <!-- Cuenta regresiva 3-2-1 antes de empezar -->
-    <div id="cali-countdown" class="cali-countdown hidden" aria-hidden="true">
-      <div class="cali-countdown-num" id="cali-countdown-num">3</div>
-    </div>
-
-    <!-- Overlay: confirmar/registrar sesion al finalizar -->
-    <div id="cali-finish-modal" class="modal hidden" aria-hidden="true">
-      <div class="modal-backdrop"></div>
-      <div class="modal-dialog" role="dialog" aria-labelledby="cali-finish-title">
-        <header class="modal-head">
-          <h3 id="cali-finish-title">Finalizar sesion</h3>
-        </header>
-        <div class="modal-body">
-          <div class="cali-finish-summary" id="cali-finish-summary"></div>
-          <div class="vc-row">
-            <label for="cali-finish-status">Estado de la sesion</label>
-            <select id="cali-finish-status">
-              <option value="completada">Completada</option>
-              <option value="incompleta">Incompleta</option>
-              <option value="cancelada">Cancelada</option>
-            </select>
-          </div>
-          <div class="vc-row">
-            <label for="cali-finish-effort">Dificultad percibida: <strong id="cali-finish-effort-val">5</strong> / 10</label>
-            <input id="cali-finish-effort" type="range" min="1" max="10" value="5" class="cali-range" />
-          </div>
-          <div class="vc-row">
-            <label>Estado general</label>
-            <div id="cali-finish-cond" class="cali-cond-row"></div>
-          </div>
-          <div class="vc-row">
-            <div class="cali-disc-head">
-              <label>&iquest;Tuviste alguna molestia o dolor?</label>
-              <button id="cali-finish-add-disc" class="btn mini" type="button">+ Agregar molestia</button>
-            </div>
-            <div id="cali-finish-disc-list" class="cali-disc-list"></div>
-          </div>
-          <div class="vc-row">
-            <label for="cali-finish-feeling">&iquest;Como te sentiste?</label>
-            <input id="cali-finish-feeling" type="text" maxlength="120" placeholder="Ej: con energia, cansado, motivado..." />
-          </div>
-          <div class="vc-row">
-            <label for="cali-finish-note">Observaciones (opcional)</label>
-            <input id="cali-finish-note" type="text" maxlength="200" placeholder="Ej: me costaron las dominadas" />
-          </div>
-        </div>
-        <footer class="modal-foot">
-          <div class="modal-actions">
-            <button id="cali-finish-discard" class="btn" type="button" title="Salir sin registrar la sesion">Descartar</button>
-            <button id="cali-finish-save" class="btn primary" type="button">Registrar sesion</button>
-          </div>
-        </footer>
-      </div>
-    </div>
-
-    <!-- Prompt: calentamiento / estiramiento antes de empezar -->
-    <div id="cali-warm-modal" class="modal hidden" aria-hidden="true">
-      <div class="modal-backdrop" data-warm-close="1"></div>
-      <div class="modal-dialog" role="dialog" aria-labelledby="cali-warm-title">
-        <header class="modal-head">
-          <h3 id="cali-warm-title">&iquest;Agregar calentamiento y estiramiento?</h3>
-          <button class="btn" type="button" data-warm-close="1">Cerrar</button>
-        </header>
-        <div class="modal-body">
-          <p class="cali-hint">El calentamiento prepara articulaciones y musculos; el estiramiento final ayuda a la recuperacion. En piernas, si te molesta la rodilla, preferi variantes de bajo impacto.</p>
-          <div id="cali-warm-options" class="cali-warm-options">
-            <button class="cali-warm-opt" data-warm="ambos" type="button"><span class="cali-warm-ico">🤸🧘</span><span>Ambos</span></button>
-            <button class="cali-warm-opt" data-warm="cal" type="button"><span class="cali-warm-ico">🤸</span><span>Solo calentamiento</span></button>
-            <button class="cali-warm-opt" data-warm="est" type="button"><span class="cali-warm-ico">🧘</span><span>Solo estiramiento</span></button>
-            <button class="cali-warm-opt" data-warm="no" type="button"><span class="cali-warm-ico">⏭</span><span>No agregar</span></button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Detalle de plantilla -->
-    <div id="cali-tpld-modal" class="modal hidden" aria-hidden="true">
-      <div class="modal-backdrop" data-tpld-close="1"></div>
-      <div class="modal-dialog" role="dialog" aria-labelledby="cali-tpld-title">
-        <header class="modal-head">
-          <h3 id="cali-tpld-title">Plantilla</h3>
-          <button class="btn" type="button" data-tpld-close="1">Cerrar</button>
-        </header>
-        <div class="modal-body">
-          <div id="cali-tpld-body"></div>
-        </div>
-        <footer class="modal-foot">
-          <div class="modal-actions">
-            <button id="cali-tpld-edit" class="btn" type="button">Editar</button>
-            <button id="cali-tpld-save" class="btn" type="button">&#x1F4BE; Guardar</button>
-            <button id="cali-tpld-exec" class="btn primary" type="button">&#x25B6; Ejecutar</button>
-          </div>
-        </footer>
-      </div>
-    </div>
-
-    <!-- Editor de ejercicio -->
-    <div id="cali-ex-modal" class="modal hidden" aria-hidden="true">
-      <div class="modal-backdrop" data-cali-ex-close="1"></div>
-      <div class="modal-dialog" role="dialog" aria-labelledby="cali-ex-modal-title">
-        <header class="modal-head">
-          <h3 id="cali-ex-modal-title">Nuevo ejercicio</h3>
-          <button class="btn" type="button" data-cali-ex-close="1">Cerrar</button>
-        </header>
-        <div class="modal-body">
-          <div class="vc-row">
-            <label for="cali-exm-name">Nombre</label>
-            <input id="cali-exm-name" type="text" maxlength="60" placeholder="Ej: Lagartijas diamante" />
-          </div>
-          <div class="cali-form-grid">
-            <div class="vc-row">
-              <label for="cali-exm-muscle">Grupo muscular</label>
-              <select id="cali-exm-muscle"></select>
-            </div>
-            <div class="vc-row">
-              <label for="cali-exm-type">Tipo de medicion</label>
-              <select id="cali-exm-type">
-                <option value="reps">Repeticiones</option>
-                <option value="time">Tiempo</option>
-                <option value="both">Mixto</option>
-              </select>
-            </div>
-            <div class="vc-row">
-              <label for="cali-exm-level">Dificultad (etiqueta)</label>
-              <select id="cali-exm-level"></select>
-            </div>
-            <div class="vc-row">
-              <label for="cali-exm-difficulty">Orden de dificultad <span class="vc-hint">(menor = mas facil)</span></label>
-              <input id="cali-exm-difficulty" type="number" min="1" max="99" value="3" />
-            </div>
-          </div>
-          <div class="vc-row">
-            <label for="cali-exm-base">Variante / progresion de <span class="vc-hint">(opcional)</span></label>
-            <select id="cali-exm-base"><option value="">— Es un ejercicio base —</option></select>
-          </div>
-          <div class="vc-row">
-            <label for="cali-exm-desc">Descripcion breve</label>
-            <input id="cali-exm-desc" type="text" maxlength="200" placeholder="Tecnica / detalle" />
-          </div>
-          <label class="vc-check"><input id="cali-exm-active" type="checkbox" checked /> <span>Activo (disponible para rutinas)</span></label>
-          <div id="cali-ex-modal-status" class="status" aria-live="polite"></div>
-        </div>
-        <footer class="modal-foot">
-          <div class="modal-actions">
-            <button class="btn" type="button" data-cali-ex-close="1">Cancelar</button>
-            <button id="cali-exm-save" class="btn primary" type="button">Guardar ejercicio</button>
-          </div>
-        </footer>
-      </div>
-    </div>
-
-    <!-- Detalle de un dia del calendario -->
-    <div id="cali-day-modal" class="modal hidden" aria-hidden="true">
-      <div class="modal-backdrop" data-cali-day-close="1"></div>
-      <div class="modal-dialog" role="dialog" aria-labelledby="cali-day-title">
-        <header class="modal-head">
-          <h3 id="cali-day-title">Dia</h3>
-          <button class="btn" type="button" data-cali-day-close="1">Cerrar</button>
-        </header>
-        <div class="modal-body">
-          <div id="cali-day-body" class="cali-day-body"></div>
-        </div>
-      </div>
-    </div>
 
     <section id="view-outlook" class="view">
       <header class="view-header">
-        <h2>Codigos TuPase (Outlook)</h2>
-        <p>Conecta tu cuenta de Outlook con <strong>Device Code Flow</strong> (te logueas en tu navegador, la app nunca ve tu contrasena) y busca los correos de TuPase recibidos desde una fecha, extrayendo los codigos de cada mensaje. Todo el trafico corre en el proceso principal via Microsoft Graph. Config (clientId de Azure, remitente, patron de codigo) en Configuracion &rarr; tab "Outlook".</p>
+        <h2>Codigos TuPase (Outlook / Gmail)</h2>
+        <p>Conecta tu cuenta de <strong>Gmail</strong> (IMAP con contrasena de aplicacion) o de Outlook con <strong>Device Code Flow</strong> (te logueas en tu navegador, la app nunca ve tu contrasena) y busca los correos de TuPase recibidos desde una fecha, extrayendo los codigos de cada mensaje. Todo el trafico corre en el proceso principal. Config (proveedor, credenciales, remitente, patron de codigo) en Configuracion &rarr; tab "Outlook".</p>
       </header>
 
       <div id="ol-config-gate" class="plx-admin-gate hidden">
         <div class="plx-admin-gate-icon">&#x1F517;</div>
         <div class="plx-admin-gate-body">
-          <strong>Outlook no esta configurado.</strong>
-          <p>Completa el <code>clientId</code> de la app de Azure (public client con <em>Allow public client flows</em> y permiso delegado <code>Mail.Read</code>) y el <code>remitente</code> de TuPase en Configuracion &rarr; tab "Outlook".</p>
+          <strong>El correo no esta configurado.</strong>
+          <p><strong>Gmail:</strong> elegi <code>provider = gmail</code> y completa <code>gmailUser</code> y <code>gmailAppPassword</code> (contrasena de aplicacion de myaccount.google.com/apppasswords). <strong>Outlook:</strong> completa el <code>clientId</code> de la app de Azure (public client con <em>Allow public client flows</em> y permiso delegado <code>Mail.Read</code>) y el <code>remitente</code> de TuPase en Configuracion &rarr; tab "Outlook".</p>
         </div>
         <button id="ol-open-settings" class="btn primary" type="button">Abrir Configuracion</button>
       </div>
@@ -2440,18 +2101,74 @@
           <div class="ol-dc-hint">Esperando a que completes el login en el navegador...</div>
         </div>
 
+        <!-- Conexion al backoffice de TuPase (login Auth0 automatico) -->
+        <div id="tp-conn" class="tp-conn">
+          <span id="tp-conn-dot" class="ol-conn-dot" aria-hidden="true"></span>
+          <div class="tp-conn-info">
+            <strong>TuPase backoffice</strong>
+            <span id="tp-conn-text" class="tp-dim">Sin conectar</span>
+          </div>
+          <span id="tp-conn-exp" class="tp-conn-exp"></span>
+          <button id="tp-connect" class="btn primary" type="button">&#x1F511; Conectarme a TuPase</button>
+          <button id="tp-signout" class="btn" type="button" hidden>Desconectar</button>
+        </div>
+        <ol id="tp-login-steps" class="tp-steps tp-login-steps hidden">
+          <li data-step="auth-authorize"><span class="tp-ico"></span><span class="tp-lbl">1. Abrir login de TuPase (Auth0)</span><span class="tp-det"></span></li>
+          <li data-step="auth-credentials"><span class="tp-ico"></span><span class="tp-lbl">2. Enviar usuario y contrasena</span><span class="tp-det"></span></li>
+          <li data-step="auth-callback"><span class="tp-ico"></span><span class="tp-lbl">3. Callback y codigo de autorizacion</span><span class="tp-det"></span></li>
+          <li data-step="auth-token"><span class="tp-ico"></span><span class="tp-lbl">4. Canjear el codigo por el token</span><span class="tp-det"></span></li>
+          <li data-step="auth-test"><span class="tp-ico"></span><span class="tp-lbl">5. Probar el token contra la API</span><span class="tp-det"></span></li>
+        </ol>
+
         <div class="gu-toolbar ol-search-toolbar">
           <label class="gu-toolbar-field">
             <span>Desde (fecha)</span>
             <input id="ol-since" type="date" />
           </label>
+          <div class="gu-toolbar-field ol-clase-filter is-disabled" id="ol-clase-field" title="Elegi primero la fecha &quot;Desde&quot;">
+            <span>Clase desde (fecha / hora)</span>
+            <div class="ol-clase-inputs">
+              <input id="ol-clase-date" type="date" disabled aria-label="Fecha de la clase" />
+              <input id="ol-clase-time" type="time" disabled aria-label="Hora de la clase (opcional)" />
+              <button id="ol-clase-clear" class="ol-clase-clear" type="button" disabled title="Quitar filtro de clase" aria-label="Quitar filtro de clase">&times;</button>
+            </div>
+          </div>
           <label class="gu-toolbar-field gu-toolbar-search">
             <span>Remitente TuPase</span>
             <input id="ol-sender" type="text" placeholder="noreply@tupase.com.uy" />
           </label>
           <button id="ol-search" class="btn primary" type="button" disabled>Buscar codigos</button>
           <span id="ol-count" class="badge">0</span>
+          <button id="ol-copy-all" class="btn" type="button" disabled title="Copia Codigo → Clase (fecha / hora) de todas las filas, una por linea">Copiar codigos y fechas</button>
           <span id="ol-spinner" class="os-spinner hidden" aria-hidden="true"></span>
+          <button id="ol-assign" class="btn primary tp-assign-btn" type="button" title="Cruza las reservas pendientes del backoffice de TuPase con los codigos de los correos y las confirma">&#x2714; ASIGNAR MIS CUPOS</button>
+        </div>
+
+        <!-- Panel "Asignar mis cupos": stepper con cada paso visible -->
+        <div id="tp-panel" class="tp-panel hidden">
+          <div class="tp-panel-head">
+            <strong>Asignar mis cupos (TuPase)</strong>
+            <span id="tp-doc-label" class="tp-dim"></span>
+            <button id="tp-close" class="btn mini" type="button">Cerrar</button>
+          </div>
+          <ol id="tp-steps" class="tp-steps">
+            <li data-step="token"><span class="tp-ico"></span><span class="tp-lbl">1. Validar token (is-admin / roles)</span><span class="tp-det"></span></li>
+            <li data-step="entities"><span class="tp-ico"></span><span class="tp-lbl">2. Entidades del usuario</span><span class="tp-det"></span></li>
+            <li data-step="reservations"><span class="tp-ico"></span><span class="tp-lbl">3. Reservas en TuPase</span><span class="tp-det"></span></li>
+            <li data-step="match"><span class="tp-ico"></span><span class="tp-lbl">4. Cruce con los codigos de los correos</span><span class="tp-det"></span></li>
+            <li data-step="confirm"><span class="tp-ico"></span><span class="tp-lbl">5. Confirmar cupos (POST con el codigo)</span><span class="tp-det"></span></li>
+            <li data-step="verify"><span class="tp-ico"></span><span class="tp-lbl">6. Verificar estado en TuPase</span><span class="tp-det"></span></li>
+          </ol>
+          <div id="tp-progress" class="tp-progress hidden"><div id="tp-progress-bar" class="tp-progress-bar"></div><span id="tp-progress-txt" class="tp-progress-txt"></span></div>
+          <div class="tp-actions">
+            <button id="tp-run" class="btn primary" type="button" disabled>Confirmar 0 cupos</button>
+            <button id="tp-cancel" class="btn" type="button" hidden>Detener</button>
+            <span id="tp-hint" class="tp-dim"></span>
+          </div>
+          <details id="tp-orphans" class="tp-orphans hidden">
+            <summary>Reservas pendientes <strong>sin codigo</strong> en los correos (<span id="tp-orphans-count">0</span>)</summary>
+            <ul id="tp-orphans-list"></ul>
+          </details>
         </div>
 
         <small id="ol-env-summary" class="gu-env-summary"></small>
@@ -2462,6 +2179,9 @@
             <thead>
               <tr>
                 <th>Codigo</th>
+                <th>Clase (fecha / hora)</th>
+                <th>Reserva TuPase</th>
+                <th>Estado cupo</th>
                 <th>Fecha del correo</th>
                 <th>Asunto</th>
                 <th>Remitente</th>
@@ -2469,7 +2189,7 @@
               </tr>
             </thead>
             <tbody id="ol-tbody">
-              <tr class="os-empty"><td colspan="5">Conecta la cuenta, elegi una fecha y apreta "Buscar codigos".</td></tr>
+              <tr class="os-empty"><td colspan="8">Conecta la cuenta, elegi una fecha y apreta "Buscar codigos".</td></tr>
             </tbody>
           </table>
         </div>
@@ -3032,6 +2752,201 @@
     </div>
   </div>
 
+  <!-- Limpieza de disco: confirmacion de borrado permanente (hay que escribir BORRAR) -->
+  <div id="dc-perm-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-dc-perm-close="1"></div>
+    <div class="modal-dialog dc-trash-dialog dc-perm-dialog" role="dialog" aria-labelledby="dc-perm-title">
+      <header class="modal-head">
+        <h3 id="dc-perm-title">&#x1F525; Borrar permanentemente</h3>
+      </header>
+      <div class="modal-body">
+        <p id="dc-perm-text" class="dc-perm-text"></p>
+        <ul id="dc-perm-list" class="dc-perm-list"></ul>
+        <p class="dc-perm-warn">Esto <strong>no pasa por la Papelera</strong> y <strong>no se puede deshacer</strong>. Para confirmar, escribi <code>BORRAR</code>:</p>
+        <input id="dc-perm-input" type="text" class="mono" autocomplete="off" spellcheck="false" placeholder="BORRAR" />
+      </div>
+      <footer class="modal-foot dc-trash-foot">
+        <button class="btn" type="button" data-dc-perm-close="1">Cancelar</button>
+        <button id="dc-perm-ok" class="btn dc-btn-perm" type="button" disabled>Borrar para siempre</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Codigos TuPase: login al backoffice ("Conectarme a TuPase") -->
+  <div id="tp-login-modal" class="modal modal-top hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-tp-login-close="1"></div>
+    <div class="modal-dialog tp-token-dialog" role="dialog" aria-labelledby="tp-login-title">
+      <header class="modal-head">
+        <h3 id="tp-login-title">&#x1F511; Conectarme a TuPase</h3>
+      </header>
+      <div class="modal-body tp-token-body">
+        <p class="tp-dim">Usuario del <strong>backoffice</strong> de TuPase (www.backoffice.tupaseapp.com). La app hace el mismo login que la pagina, sin abrirla.</p>
+        <label class="tp-field">
+          <span>Usuario (email)</span>
+          <input id="tp-user" type="email" autocomplete="off" spellcheck="false" placeholder="usuario@dominio.com" />
+        </label>
+        <label class="tp-field">
+          <span>Contrasena</span>
+          <div class="tp-pass-row">
+            <input id="tp-pass" type="password" autocomplete="off" />
+            <button id="tp-pass-toggle" class="btn mini" type="button" title="Mostrar / ocultar">&#x1F441;</button>
+          </div>
+        </label>
+        <label class="tp-check"><input id="tp-remember" type="checkbox" checked /> Recordar en esta PC (cifrado con Windows) para reconectar solo cuando venza el token</label>
+        <small id="tp-login-saved" class="tp-dim"></small>
+      </div>
+      <footer class="modal-foot">
+        <span id="tp-login-err" class="tp-err"></span>
+        <div class="modal-actions">
+          <button class="btn" type="button" data-tp-login-close="1">Cancelar</button>
+          <button id="tp-login-ok" class="btn primary" type="button">Conectar</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Codigos TuPase: popup de "Asignar mis cupos" (documento + token manual opcional) -->
+  <div id="tp-token-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-tp-close="1"></div>
+    <div class="modal-dialog tp-token-dialog" role="dialog" aria-labelledby="tp-token-title">
+      <header class="modal-head">
+        <h3 id="tp-token-title">&#x2714; Asignar mis cupos</h3>
+      </header>
+      <div class="modal-body tp-token-body">
+        <p class="tp-dim">Se van a consultar tus reservas en el backoffice de TuPase (produccion), cruzarlas con los codigos de la grilla y mostrarte el plan. <strong>No se confirma nada hasta que apretes "Confirmar N cupos".</strong></p>
+        <div id="tp-token-session" class="tp-session-line"></div>
+        <label class="tp-field">
+          <span>Tu documento (documentoUsuario)</span>
+          <input id="tp-doc" class="mono" type="text" inputmode="numeric" autocomplete="off" placeholder="50004090" />
+        </label>
+        <details id="tp-manual" class="tp-manual">
+          <summary>Plan B: usar un token pegado a mano</summary>
+          <label class="tp-field">
+            <span>id_token (Authorization: Bearer ...)</span>
+            <textarea id="tp-token" class="mono" rows="3" spellcheck="false" autocomplete="off" placeholder="eyJhbGciOi...  (con o sin 'Bearer ')"></textarea>
+          </label>
+        </details>
+        <small class="tp-dim">El documento se recuerda en esta PC. Un token pegado a mano queda solo en memoria.</small>
+      </div>
+      <footer class="modal-foot">
+        <span id="tp-token-err" class="tp-err"></span>
+        <div class="modal-actions">
+          <button class="btn" type="button" data-tp-close="1">Cancelar</button>
+          <button id="tp-token-ok" class="btn primary" type="button">Consultar reservas</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Codigos TuPase: asignar UN solo cupo (click en un codigo de la grilla) -->
+  <div id="tp-one-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-tp-one-close="1"></div>
+    <div class="modal-dialog tp-one-dialog" role="dialog" aria-labelledby="tp-one-title">
+      <header class="modal-head">
+        <h3 id="tp-one-title">&#x2714; Asignar este cupo</h3>
+        <button class="btn mini" type="button" data-tp-one-close="1" aria-label="Cerrar">&times;</button>
+      </header>
+      <div class="modal-body tp-one-body">
+        <div class="tp-one-card">
+          <div class="tp-one-code-row">
+            <code id="tp-one-code" class="ol-code tp-one-code">------</code>
+            <button id="tp-one-copy" class="btn mini" type="button" title="Copiar el codigo">Copiar</button>
+            <span id="tp-one-badge" class="tp-badge tp-b-none">—</span>
+          </div>
+          <dl class="tp-one-meta">
+            <dt>Clase</dt><dd id="tp-one-clase">—</dd>
+            <dt>Correo</dt><dd id="tp-one-asunto">—</dd>
+          </dl>
+        </div>
+
+        <div id="tp-one-session" class="tp-session-line"></div>
+        <label class="tp-field tp-one-doc">
+          <span>Tu documento (documentoUsuario)</span>
+          <input id="tp-one-doc" class="mono" type="text" inputmode="numeric" autocomplete="off" placeholder="50004090" />
+        </label>
+
+        <ol id="tp-one-steps" class="tp-steps tp-one-steps">
+          <li data-step="token"><span class="tp-ico"></span><span class="tp-lbl">1. Validar token</span><span class="tp-det"></span></li>
+          <li data-step="entities"><span class="tp-ico"></span><span class="tp-lbl">2. Entidades del usuario</span><span class="tp-det"></span></li>
+          <li data-step="reservations"><span class="tp-ico"></span><span class="tp-lbl">3. Reservas en TuPase</span><span class="tp-det"></span></li>
+          <li data-step="match"><span class="tp-ico"></span><span class="tp-lbl">4. Buscar la reserva de este codigo</span><span class="tp-det"></span></li>
+          <li data-step="confirm"><span class="tp-ico"></span><span class="tp-lbl">5. Confirmar el cupo (POST)</span><span class="tp-det"></span></li>
+          <li data-step="verify"><span class="tp-ico"></span><span class="tp-lbl">6. Verificar estado en TuPase</span><span class="tp-det"></span></li>
+        </ol>
+
+        <div id="tp-one-res" class="tp-one-res hidden">
+          <span class="tp-one-res-lbl">Reserva encontrada</span>
+          <strong id="tp-one-res-act"></strong>
+          <small id="tp-one-res-sub"></small>
+          <small id="tp-one-res-why" class="tp-one-res-why"></small>
+        </div>
+
+        <details class="tp-one-logbox">
+          <summary>Detalle HTTP</summary>
+          <div id="tp-one-log" class="dt-log tp-one-log"></div>
+        </details>
+      </div>
+      <footer class="modal-foot">
+        <span id="tp-one-err" class="tp-err"></span>
+        <div class="modal-actions">
+          <button class="btn" type="button" data-tp-one-close="1" id="tp-one-cancel">Cerrar</button>
+          <button id="tp-one-check" class="btn" type="button">Consultar reserva</button>
+          <button id="tp-one-confirm" class="btn primary tp-assign-btn tp-one-confirm" type="button" disabled>Confirmar este cupo</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Limpieza de disco: progreso de "Mover a la Papelera" (no se cierra hasta terminar) -->
+  <div id="dc-trash-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog dc-trash-dialog" role="dialog" aria-labelledby="dc-trash-title">
+      <header class="modal-head">
+        <h3 id="dc-trash-title">Moviendo a la Papelera...</h3>
+        <span id="dc-trash-elapsed" class="dc-dim"></span>
+      </header>
+      <div class="modal-body">
+        <div class="dc-trash-summary">
+          <span id="dc-trash-count">0 de 0</span>
+          <span id="dc-trash-bytes">0 B de 0 B</span>
+        </div>
+        <div class="vc-progress-bar"><div id="dc-trash-fill" class="emu-fill"></div></div>
+
+        <div id="dc-trash-current" class="dc-trash-current">
+          <div class="dc-trash-current-head">
+            <span class="os-spinner" id="dc-trash-spinner"></span>
+            <span>Ahora:</span>
+            <span id="dc-trash-current-size" class="dc-dim"></span>
+            <span id="dc-trash-current-time" class="dc-dim"></span>
+          </div>
+          <div id="dc-trash-current-path" class="mono dc-path"></div>
+          <div class="dc-trash-indeterminate" id="dc-trash-indeterminate"><span></span></div>
+          <div id="dc-trash-inner" class="dc-trash-inner hidden">
+            <div class="vc-progress-bar"><div id="dc-trash-inner-fill" class="emu-fill"></div></div>
+          </div>
+          <div id="dc-trash-current-detail" class="dc-sub"></div>
+        </div>
+
+        <ol id="dc-trash-log" class="dc-trash-log"></ol>
+        <div id="dc-trash-result" class="dc-status hidden"></div>
+
+        <div id="dc-trash-left" class="dc-trash-left hidden">
+          <div class="dc-trash-left-head">
+            <strong id="dc-trash-left-title">Archivos que quedaron</strong>
+            <span id="dc-trash-left-locks-loading" class="dc-dim hidden"><span class="os-spinner"></span> Buscando que programa los usa...</span>
+          </div>
+          <div id="dc-trash-left-summary" class="dc-trash-left-summary"></div>
+          <ul id="dc-trash-left-list" class="dc-trash-left-list"></ul>
+        </div>
+      </div>
+      <footer class="modal-foot dc-trash-foot">
+        <button id="dc-trash-retry" class="btn primary hidden" type="button" title="Vuelve a intentar solo con lo que quedo">&#x21BB; Reintentar</button>
+        <button id="dc-trash-cancel" class="btn danger" type="button" title="Termina el item en curso y frena">Cancelar</button>
+        <button id="dc-trash-close" class="btn primary hidden" type="button">Cerrar</button>
+      </footer>
+    </div>
+  </div>
+
   <div id="gs-rules-modal" class="modal hidden" aria-hidden="true">
     <div class="modal-backdrop" data-gs-close="1"></div>
     <div class="modal-dialog" role="dialog" aria-labelledby="gs-rules-title">
@@ -3118,6 +3033,7 @@
 
   <script src="bootOverlay.js"></script>
   <script src="skeleton.js"></script>
+  <script src="theme/skin.js"></script>
   <script src="app.js"></script>
   <script src="workshop.js"></script>
   <script src="sections.js"></script>
@@ -3146,7 +3062,9 @@
   <script src="views/gastosStatsView.js"></script>
   <script src="views/calisteniaEngine.js"></script>
   <script src="views/calisteniaSound.js"></script>
+  <script src="views/calisteniaUi.js"></script>
   <script src="views/calisteniaView.js"></script>
+  <script src="views/diskCleanView.js"></script>
   <script src="views/jsonToolView.js"></script>
   <script src="views/jwtDecodeView.js"></script>
   <script src="views/hostsView.js"></script>

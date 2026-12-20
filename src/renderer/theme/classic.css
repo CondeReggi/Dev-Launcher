@@ -1,0 +1,78 @@
+/* ==========================================================================
+   TEMA CLASICO
+   El aspecto original de la app. Solo actua con <html data-theme="classic">
+   (theme/theme.js), que ademas apaga cybercore.css: pisa los tokens y acomoda el
+   markup que se agrego para Cybercore.
+   ========================================================================== */
+
+:root[data-theme="classic"] {
+  color-scheme: normal;
+
+  --background: #0f172a;
+  --surface: #1e293b;
+  --surface-hover: #475569;
+  --surface-elevated: #334155;
+
+  --primary: #3b82f6;        --primary-hover: #2563eb;   --on-primary: #fff;
+  --secondary: #8b5cf6;      --secondary-soft: #c4b5fd;  --secondary-bright: #a78bfa;
+
+  --text-primary: #e2e8f0;
+  --text-secondary: #94a3b8;
+  --text-bright: #cbd5e1;
+
+  --border: #334155;
+  --border-strong: #475569;
+
+  --success: #10b981;  --success-soft: #6ee7b7;  --success-bright: #34d399;
+  --warning: #f59e0b;  --warning-soft: #fcd34d;
+  --danger:  #ef4444;  --danger-soft:  #fca5a5;  --danger-hover: #dc2626;  --on-danger: #fff;
+  --info-soft: #93c5fd;
+  --online: #22c55e;
+  --star: #fbbf24;
+  --mark: #ffe45c;  --mark-active: #ff9f1c;  --on-mark: #1a1a1a;
+  --cat-push: #fb923c;  --cat-pull: #60a5fa;  --cat-legs: #a78bfa;
+  --cat-core: #fbbf24;  --cat-skills: #2dd4bf; --cat-other: #94a3b8;
+
+  --background-rgb: 15, 23, 42;
+  --primary-rgb: 59, 130, 246;
+  --secondary-rgb: 139, 92, 246;
+  --success-rgb: 16, 185, 129;
+  --online-rgb: 34, 197, 94;
+  --warning-rgb: 245, 158, 11;
+  --danger-rgb: 239, 68, 68;
+  --neutral-rgb: 148, 163, 184;
+
+  /* Sin 'Cyber Icons': los emojis salen con la fuente del sistema. */
+  --font-ui: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-ui-alt: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: Consolas, 'Courier New', monospace;
+  --font-mono-alt: ui-monospace, 'Cascadia Code', monospace;
+
+  --r-2: 2px;    --r-3: 3px;    --r-4: 4px;    --r-6: 6px;
+  --r-7: 7px;    --r-8: 8px;    --r-9: 9px;    --r-10: 10px;
+  --r-12: 12px;  --r-14: 14px;  --r-16: 16px;  --r-pill: 999px;
+}
+
+/* ---------- Cards de proyecto: mismo orden que tenian (titulo, git, texto, rutas) ---------- */
+[data-theme="classic"] :is(.card-scan, .card-icon, .detail-icon, .env-step-led, .cc-tooltip) { display: none; }
+[data-theme="classic"] :is(.card-main, .card-main > div) { display: contents; }
+[data-theme="classic"] .card-git-badges { order: 1; }
+[data-theme="classic"] .project-card .desc { order: 2; }
+[data-theme="classic"] .project-card .paths { order: 3; }
+[data-theme="classic"] .card-hint { order: 4; }
+[data-theme="classic"] .card-git-branch::before { content: '\2315'; }
+[data-theme="classic"] .card-git-dirty::before { content: '\25CF'; }
+
+/* ---------- Detalle: una sola fila de botones, primero las consolas ---------- */
+[data-theme="classic"] .detail-action-group { display: contents; }
+[data-theme="classic"] .detail-action-group .btn { order: 1; }
+[data-theme="classic"] .detail-action-group .btn:is(.ic-prompt, .ic-terminal) { order: 0; }
+
+/* ---------- Servicios del ambiente ---------- */
+[data-theme="classic"] .env-step-status { color: var(--fg-dim); }
+[data-theme="classic"] .env-step[data-state="stopped"] .env-step-status { display: none; }
+[data-theme="classic"] .env-step[data-state="running"] .env-step-status { color: #3fb950; }
+[data-theme="classic"] .env-step[data-state="error"] .env-step-status { color: #f85149; }
+
+/* Simbolos que sin U+FE0F saldrian en blanco y negro (con el, Cybercore no usa su icono). */
+[data-theme="classic"] .emoji { font-family: 'Segoe UI Emoji'; }

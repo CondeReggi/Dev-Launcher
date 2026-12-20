@@ -77,7 +77,9 @@ contextBridge.exposeInMainWorld('api', {
   factura: {
     info:         ()               => ipcRenderer.invoke('factura:info'),
     search:       (term, top)      => ipcRenderer.invoke('factura:search', term, top),
-    getPedido:    (pedidoId)       => ipcRenderer.invoke('factura:getPedido', pedidoId),
+    getPedido:    (pedidoId, ov)   => ipcRenderer.invoke('factura:getPedido', pedidoId, ov),
+    recalc:       (base, ov)       => ipcRenderer.invoke('factura:recalc', base, ov),
+    clientes:     ()               => ipcRenderer.invoke('factura:clientes'),
     build:        (opts)           => ipcRenderer.invoke('factura:build', opts),
     history:      ()               => ipcRenderer.invoke('factura:history'),
     clearHistory: ()               => ipcRenderer.invoke('factura:clearHistory'),
@@ -133,6 +135,8 @@ contextBridge.exposeInMainWorld('api', {
     list:  (opts)  => ipcRenderer.invoke('graphUsers:list', opts),
     get:   (opts)  => ipcRenderer.invoke('graphUsers:get', opts),
     patch: (opts)  => ipcRenderer.invoke('graphUsers:patch', opts),
+    create: (opts) => ipcRenderer.invoke('graphUsers:create', opts),
+    addDocumentLogin: (opts) => ipcRenderer.invoke('graphUsers:addDocumentLogin', opts),
     onLog: (cb) => {
       const handler = (_e, payload) => cb(payload);
       ipcRenderer.on('graphUsers:log', handler);
@@ -149,6 +153,25 @@ contextBridge.exposeInMainWorld('api', {
       const handler = (_e, payload) => cb(payload);
       ipcRenderer.on('outlook:log', handler);
       return () => ipcRenderer.removeListener('outlook:log', handler);
+    }
+  },
+
+  tupase: {
+    prepare:    (opts)      => ipcRenderer.invoke('tupase:prepare', opts),
+    confirm:    (item)      => ipcRenderer.invoke('tupase:confirm', item),
+    verify:     (documento) => ipcRenderer.invoke('tupase:verify', documento),
+    status:     ()          => ipcRenderer.invoke('tupase:status'),
+    connect:    (opts)      => ipcRenderer.invoke('tupase:connect', opts),
+    signOut:    (opts)      => ipcRenderer.invoke('tupase:signOut', opts),
+    onLog:      (cb) => {
+      const handler = (_e, payload) => cb(payload);
+      ipcRenderer.on('tupase:log', handler);
+      return () => ipcRenderer.removeListener('tupase:log', handler);
+    },
+    onStep:     (cb) => {
+      const handler = (_e, payload) => cb(payload);
+      ipcRenderer.on('tupase:step', handler);
+      return () => ipcRenderer.removeListener('tupase:step', handler);
     }
   },
 
@@ -278,6 +301,39 @@ contextBridge.exposeInMainWorld('api', {
     removeMonth:         (monthKey)                           => ipcRenderer.invoke('gastosStats:removeMonth', monthKey)
   },
 
+  diskClean: {
+    get:             ()      => ipcRenderer.invoke('diskClean:get'),
+    scan:            (opts)  => ipcRenderer.invoke('diskClean:scan', opts),
+    cancel:          ()      => ipcRenderer.invoke('diskClean:cancel'),
+    setSettings:     (patch) => ipcRenderer.invoke('diskClean:setSettings', patch),
+    trash:           (paths, opts) => ipcRenderer.invoke('diskClean:trash', paths, opts),
+    listRecycleBins: (opts)  => ipcRenderer.invoke('diskClean:listRecycleBins', opts),
+    emptyRecycleBins: (sids) => ipcRenderer.invoke('diskClean:emptyRecycleBins', sids),
+    cancelTrash:     ()      => ipcRenderer.invoke('diskClean:cancelTrash'),
+    whoLocks:        (paths) => ipcRenderer.invoke('diskClean:whoLocks', paths),
+    listFolder:      (p)     => ipcRenderer.invoke('diskClean:listFolder', p),
+    onListProgress: (cb) => {
+      const handler = (_e, p) => cb(p);
+      ipcRenderer.on('diskClean:listProgress', handler);
+      return () => ipcRenderer.removeListener('diskClean:listProgress', handler);
+    },
+    onTrashProgress: (cb) => {
+      const handler = (_e, p) => cb(p);
+      ipcRenderer.on('diskClean:trashProgress', handler);
+      return () => ipcRenderer.removeListener('diskClean:trashProgress', handler);
+    },
+    emptyRecycleBin: ()      => ipcRenderer.invoke('diskClean:emptyRecycleBin'),
+    addExclusion:    (p)     => ipcRenderer.invoke('diskClean:addExclusion', p),
+    removeExclusion: (p)     => ipcRenderer.invoke('diskClean:removeExclusion', p),
+    clearHistory:    ()      => ipcRenderer.invoke('diskClean:clearHistory'),
+    pickFolder:      ()      => ipcRenderer.invoke('diskClean:pickFolder'),
+    onProgress: (cb) => {
+      const handler = (_e, p) => cb(p);
+      ipcRenderer.on('diskClean:progress', handler);
+      return () => ipcRenderer.removeListener('diskClean:progress', handler);
+    }
+  },
+
   calistenia: {
     get:                ()              => ipcRenderer.invoke('cali:get'),
     // ejercicios
@@ -304,6 +360,12 @@ contextBridge.exposeInMainWorld('api', {
     generateWeeklyPlan: ()              => ipcRenderer.invoke('cali:generateWeeklyPlan'),
     setWeeklyPlanDay:   (dayIndex, rid) => ipcRenderer.invoke('cali:setWeeklyPlanDay', dayIndex, rid),
     removeWeeklyPlan:   ()              => ipcRenderer.invoke('cali:removeWeeklyPlan'),
-    setSuggestionDecision: (key, dec)   => ipcRenderer.invoke('cali:setSuggestionDecision', key, dec)
+    setSuggestionDecision: (key, dec)   => ipcRenderer.invoke('cali:setSuggestionDecision', key, dec),
+    duplicateExercise:  (id)            => ipcRenderer.invoke('cali:duplicateExercise', id),
+    setRoutineArchived: (id, archived)  => ipcRenderer.invoke('cali:setRoutineArchived', id, archived),
+    saveLibraryBlock:   (input)         => ipcRenderer.invoke('cali:saveLibraryBlock', input),
+    removeLibraryBlock: (id)            => ipcRenderer.invoke('cali:removeLibraryBlock', id),
+    exportRoutines:     (ids)           => ipcRenderer.invoke('cali:exportRoutines', ids),
+    importRoutines:     ()              => ipcRenderer.invoke('cali:importRoutines')
   }
 });

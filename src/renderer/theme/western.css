@@ -1,0 +1,559 @@
+/* ==========================================================================
+   TEMA WILD WEST
+   Taller clandestino en una taberna de 1880: madera, hierro, laton y pergamino.
+   Solo actua con <html data-theme="western"> (theme/theme.js) y se apoya en
+   cybercore.css, que queda encendido y aporta la disposicion (cards, detalle,
+   filas de servicios, adaptacion). Aca cambian materiales, formas y luces.
+   Texturas: theme/western/*.webp (scripts/theme/build_textures.py).
+     1 Tokens   2 Papel   3 Pared y luz   4 Paneles   5 Botones y campos   6 Sidebar
+     7 Encabezados   8 Proyectos   9 Detalle y ambiente   10 Consolas
+     11 Tabs y tablas   12 Modales y avisos   13 Animaciones
+   ========================================================================== */
+
+@font-face {
+  font-family: 'Rye';
+  src: url('../fonts/Rye-latin.woff2') format('woff2');
+  font-weight: 400 900; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'Bitter';
+  src: url('../fonts/Bitter-var.woff2') format('woff2');
+  font-weight: 100 900; font-style: normal; font-display: swap;
+}
+
+/* ---------- 1. Tokens ---------- */
+:root[data-theme="western"] {
+  --background: #24150F;
+  --sidebar: #2B1A11;
+  --surface: #3A2216;
+  --surface-hover: #57321D;
+  --surface-elevated: #4A2A19;
+  --surface-inset: #22130D;
+  --console: #130B08;
+
+  --primary: #D3A548;        /* laton */
+  --primary-hover: #FFB52E;  /* ambar incandescente */
+  --primary-glow: rgba(255, 181, 46, .35);
+  --primary-dim: #9A6A22;
+  --on-primary: #24150F;
+
+  --secondary: #89542C;
+  --secondary-soft: #DDA86C;
+  --secondary-glow: rgba(137, 84, 44, .3);
+
+  --text-primary: #FFF0D5;
+  --text-secondary: #DDBE92;
+  --text-faint: #BE9C70;
+  --text-muted: #8D6C48;
+
+  --border: #6B4226;
+  --border-strong: #89542C;
+  --border-active: #FFB52E;
+
+  --success: #A9C25A;  --success-soft: #C9DB8C;
+  --warning: #FFB52E;  --warning-soft: #FFD58A;
+  --danger:  #EE6F4E;  --danger-soft:  #FFAC94;  --danger-hover: #FF8A6B;  --on-danger: #24100A;
+  --info:    #7FC9BE;  --info-soft:    #A9DDD5;   /* turquesa */
+  --cat-push: #E08A5A;  --cat-pull: #8FB3C9;  --cat-legs: #C792B4;   /* oxido, pizarra, ciruela */
+  --cat-core: #E2B866;  --cat-skills: #7FC9BE; --cat-other: #BE9C70;  /* ocre, turquesa, arena */
+
+  --background-rgb: 36, 21, 15;
+  --primary-rgb: 211, 165, 72;
+  --secondary-rgb: 137, 84, 44;
+  --success-rgb: 169, 194, 90;
+  --online-rgb: 169, 194, 90;
+  --warning-rgb: 255, 181, 46;
+  --danger-rgb: 238, 111, 78;
+  --info-rgb: 127, 201, 190;
+  --neutral-rgb: 221, 190, 146;
+
+  --font-display: 'Cyber Icons', 'Rye', 'Bitter', Georgia, serif;
+  --font-ui: 'Cyber Icons', 'Bitter', Georgia, serif;
+
+  --radius: 4px;
+  --r-pill: 999px;
+
+  /* Materiales */
+  --iron: #302B27;
+  --iron-light: #57504A;
+  --t-wall: url('western/wall.webp');
+  --t-board: url('western/board.webp');
+  --t-paper: url('western/paper.webp');
+  --brass: linear-gradient(175deg, #F3D58B 0%, #D3A548 28%, #B98632 62%, #D9AE56 100%);
+  --rope: repeating-linear-gradient(115deg, #C79A5C 0 3px, #8A5F30 3px 5px, #5B3A1B 5px 6px);
+  /* Cabeza de remache: capa de fondo de 12px */
+  --rivet: radial-gradient(circle at 6px 6px, #A39A90 0 1px, #6B635B 2px, #2A2521 3.6px, transparent 4.4px);
+  --star: polygon(50% 0, 62% 29%, 93% 25%, 75% 50%, 93% 75%, 62% 71%, 50% 100%, 38% 71%, 7% 75%, 25% 50%, 7% 25%, 38% 29%);
+}
+
+/* ---------- 2. Papel: todo lo que cuelga de aca se escribe con tinta ----------
+   Se redefinen los tokens (y los alias, que se resuelven en :root) para que los
+   hijos cambien de color sin reglas propias. */
+[data-theme="western"] :is(.card, .jira-card, .dd-kpi, .tr-kpi, .tr-qtile, .tr-modtile, .tr-tpl-tile, .dc-common-card, .yt-toast, .cc-tooltip):not(.skeleton-card) {
+  --text-primary: #2A170E;    --fg: #2A170E;       --jira-text: #2A170E;
+  --text-secondary: #54341D;  --fg-dim: #54341D;   --jira-text-muted: #54341D;
+  --text-faint: #5E3D22;      --jira-text-faint: #5E3D22;
+  --primary: #663608;         --accent: #663608;   --jira-accent: #663608;
+  --primary-hover: #8A3B12;   --accent-hover: #8A3B12;
+  --on-primary: #FFF0D5;
+  --secondary-soft: #7A431B;
+  --success: #344C0C;  --success-soft: #344C0C;
+  --warning: #783500;  --warn: #783500;  --warning-soft: #6E3100;
+  --danger: #95260F;   --danger-soft: #8A2410;
+  --info: #17554D;     --info-soft: #17554D;       --text-bright: #54341D;
+  --surface-elevated: #D6B07A;  --bg-3: #D6B07A;  --jira-surface-strong: #DDB986;
+  --border: #A9784A;  --border-strong: #89542C;
+  --primary-rgb: 113, 63, 18;  --success-rgb: 63, 90, 18;  --warning-rgb: 138, 63, 0;  --danger-rgb: 149, 38, 15;
+  --neutral-rgb: 84, 52, 29;
+  color: var(--text-primary);
+}
+
+/* Marco de madera + pergamino con los bordes tostados */
+[data-theme="western"] :is(.jira-card, .dd-kpi, .tr-kpi, .tr-qtile, .tr-modtile, .tr-tpl-tile, .dc-common-card):not(.skeleton-card),
+[data-theme="western"] .card:not(.skeleton-card)::before {
+  border: 5px solid transparent;
+  border-radius: 5px;
+  background: var(--t-paper) padding-box, var(--t-board) border-box;
+  box-shadow:
+    inset 0 0 0 1px rgba(52, 26, 10, .75),
+    inset 0 0 22px rgba(112, 62, 22, .5),
+    0 0 0 1px #140A06,
+    0 4px 9px rgba(0, 0, 0, .55);
+  clip-path: none;
+}
+
+/* ---------- 3. Pared, faroles y polvo ---------- */
+[data-theme="western"] {
+  & body { background: #1B0F0A var(--t-wall); }
+  & .content {
+    background:
+      radial-gradient(46rem 30rem at 88% -6rem, rgba(255, 181, 46, .20), rgba(255, 140, 30, .06) 45%, transparent 72%),
+      radial-gradient(40rem 26rem at 8% 108%, rgba(255, 150, 40, .12), transparent 70%),
+      radial-gradient(120% 100% at 50% 40%, transparent 55%, rgba(0, 0, 0, .5));
+  }
+  /* Parpadeo del farol y polvo: capas fijas que solo animan opacity/transform. */
+  & body::before, & body::after { content: ''; position: fixed; z-index: 500; pointer-events: none; }
+  & body::before {
+    inset: 0;
+    background: radial-gradient(38rem 24rem at 92% -4rem, rgba(255, 176, 60, .15), transparent 70%);
+    animation: ww-flicker 6s ease-in-out infinite;
+  }
+  & body::after {
+    inset: -240px 0 0 0; opacity: .3;
+    background:
+      radial-gradient(circle, rgba(255, 224, 170, .9) 0 .7px, transparent 1.4px) 30px 40px / 190px 240px,
+      radial-gradient(circle, rgba(255, 214, 150, .7) 0 .9px, transparent 1.8px) 120px 150px / 310px 240px;
+    animation: ww-dust 46s linear infinite;
+  }
+
+  & ::selection { background: #FFB52E; color: #24150F; }
+  & *::-webkit-scrollbar-thumb { background: var(--border-strong); background-clip: padding-box; border-radius: 6px; }
+  & *::-webkit-scrollbar-thumb:hover { background: var(--primary); background-clip: padding-box; }
+  & :is(h1, h2, h3) { font-weight: 400; letter-spacing: .02em; }
+  & h4 { font-family: var(--font-ui); font-weight: 800; }
+  & code { color: #FFD58A; background: rgba(0, 0, 0, .35); border-radius: 3px; }
+  & :is(.card, .jira-card) code { color: #54260A; background: rgba(90, 50, 20, .14); }
+}
+/* skin.js marca data-idle cuando la ventana pierde el foco: no gasta nada de fondo. */
+[data-theme="western"][data-idle] :is(body, .view-header h2, .env-step-led)::before,
+[data-theme="western"][data-idle] :is(body, .view-header h2)::after { animation-play-state: paused; }
+
+/* ---------- 4. Paneles de madera ---------- */
+[data-theme="western"] {
+  & :is(.parse-card, .qr-input-card, .qr-output-card, .qr-read-input-card, .qr-read-output-card,
+    .b2b-form-card, .b2b-token-card, .b2b-meta, .dt-card, .video-conv-form, .video-conv-log-card,
+    .osd-compose, .osd-filters, .dd-sidebar, .dd-detail, .mg-overdue,
+    .cali-chart-card, .tr-panel, .tr-rcard, .tr-block, .tr-cta:not(.tr-cta-main), .tr-active, .tr-sw-face,
+    .tr-hitem, .tr-pl-next, .tr-exrow, .tr-pv-block,
+    .tp-panel, .tp-conn, .tp-one-card, .tp-one-res, .tp-login-steps, .ol-devicecode,
+    .fac-gen, .fac-data-card, .dc-toolbar, .dc-progress, .dc-browse,
+    .jira-controlbar, .jira-kanban-col, .jira-action-block, .emu-panel, .project-detail, .modal-dialog,
+    .skeleton-card, .settings-group, .gu-edit-meta, .plx-admin-gate, .theme-card) {
+    clip-path: none;
+    border: 1px solid #150B07;
+    border-radius: 5px;
+    background: linear-gradient(rgba(36, 20, 12, .66), rgba(28, 15, 9, .74)), var(--t-board);
+    box-shadow: inset 0 0 0 1px rgba(201, 140, 80, .26), inset 0 1px 0 1px rgba(255, 214, 150, .12), 0 3px 8px rgba(0, 0, 0, .4);
+  }
+  /* Bloques dentro de otro panel: rebajados en la madera */
+  & :is(.emu-panel, .settings-group, .gu-edit-meta, .tp-login-steps, .tr-exrow, .tr-pv-block, .jira-action-block, .theme-card) {
+    background: rgba(18, 9, 5, .5);
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, .5), 0 1px 0 rgba(255, 205, 140, .1);
+  }
+  & .plx-admin-gate { border-color: var(--warning); }
+  & .theme-card:hover { border-color: var(--border-strong); }
+  & .theme-card:has(input:checked) { border-color: var(--primary-hover); box-shadow: 0 0 14px rgba(255, 181, 46, .3), inset 0 0 18px rgba(255, 181, 46, .1); }
+}
+
+/* ---------- 5. Botones y campos ---------- */
+[data-theme="western"] {
+  & .btn {
+    clip-path: none;
+    border: 1px solid #170C07;
+    border-radius: 5px;
+    background: linear-gradient(rgba(255, 190, 110, .13), rgba(0, 0, 0, .22)), var(--t-board) 0 -6px;
+    color: var(--btn-ink, #FFF0D5);
+    font-weight: 600;
+    text-shadow: 0 1px 1px rgba(0, 0, 0, .7);
+    box-shadow: inset 0 1px 0 rgba(255, 214, 160, .28), inset 0 -2px 0 rgba(0, 0, 0, .35), 0 2px 0 #120906, 0 3px 5px rgba(0, 0, 0, .45);
+    transition: filter var(--t-fast), transform .06s, box-shadow .06s;
+  }
+  & .btn:hover:not(:disabled) {
+    color: #FFE2AE; filter: brightness(1.22);
+    box-shadow: inset 0 1px 0 rgba(255, 214, 160, .4), inset 0 -2px 0 rgba(0, 0, 0, .35), 0 2px 0 #120906, 0 0 12px rgba(255, 181, 46, .28);
+  }
+  /* Placa de laton con la letra grabada */
+  & .btn.primary {
+    border-color: #5E3F12;
+    background: var(--brass);
+    color: #2A170A;
+    font-weight: 800;
+    text-shadow: 0 1px 0 rgba(255, 240, 200, .6);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 220, .8), inset 0 0 0 2px rgba(110, 72, 20, .28), inset 0 -2px 0 rgba(80, 48, 8, .4), 0 2px 0 #3F290B, 0 3px 6px rgba(0, 0, 0, .5);
+  }
+  & .btn.primary:hover:not(:disabled) {
+    background: var(--brass); color: #2A170A; filter: brightness(1.1);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 220, .9), inset 0 0 0 2px rgba(110, 72, 20, .28), inset 0 -2px 0 rgba(80, 48, 8, .4), 0 2px 0 #3F290B, 0 0 18px rgba(255, 181, 46, .5);
+  }
+  & :is(.btn.danger, .env-panel .emu-cancel:not(:disabled)) {
+    border-color: #2B0D05; background: linear-gradient(rgba(140, 40, 18, .72), rgba(84, 22, 9, .8)), var(--t-board); color: #FFD9CB;
+  }
+  & .btn.dc-btn-perm:not(:disabled) { background: linear-gradient(#9C341A, #6E1F0D); color: #FFF0D5; }
+  & :is(.btn.danger, .btn.dc-btn-perm, .env-panel .emu-cancel):hover:not(:disabled) { color: #FFF0D5; background: linear-gradient(#A83A1E, #7A2410); }
+  & .btn:is(.copied, .is-copied), & .btn.is-copied:hover:not(:disabled) { background: linear-gradient(#5F7A26, #43591A); color: #FFF0D5; }
+  /* Se hunde al presionarlo */
+  & .btn:active:not(:disabled) {
+    transform: translateY(2px); filter: brightness(.9);
+    box-shadow: inset 0 3px 6px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(0, 0, 0, .25), 0 0 0 #120906;
+  }
+  & .btn:disabled {
+    background: rgba(24, 13, 8, .75); border-color: #4A2D1A; color: #BE9C70; text-shadow: none; box-shadow: none; filter: none;
+  }
+
+  & :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) {
+    background-color: #1A0E09; color: #FFF0D5; border: 1px solid var(--border); border-radius: 4px;
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, .6), 0 1px 0 rgba(255, 205, 140, .12);
+  }
+  & :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select):focus {
+    border-color: var(--primary-hover); box-shadow: inset 0 2px 5px rgba(0, 0, 0, .6), 0 0 12px rgba(255, 181, 46, .3);
+  }
+  & .projects-toolbar .gu-toolbar-search input[type="text"] { background: #1A0E09; clip-path: none; }
+  & input[type="checkbox"] { border-radius: 3px; }
+  & input[type="radio"] { transform: none; border-radius: 50%; width: 15px; height: 15px; margin: 0 2px; }
+  & input:is([type="checkbox"], [type="radio"]):checked { background: var(--brass); border-color: #F3D58B; }
+  & input[type="radio"]:checked::after { border-radius: 50%; background: #24150F; }
+  & input[type="range"]::-webkit-slider-runnable-track { background: #160C07; border-radius: 4px; }
+  & input[type="range"]::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; clip-path: none; background: radial-gradient(circle at 38% 32%, #FBE3A6, #C69C45 55%, #7A5216); }
+}
+
+/* ---------- 6. Sidebar: tablas sujetas con hierro ---------- */
+[data-theme="western"] {
+  & .sidebar {
+    position: relative; z-index: 2;
+    border-right: 0; padding-right: 12px;
+    background:
+      var(--rivet) 100% 10px / 12px 64px repeat-y,
+      linear-gradient(90deg, #1C1815, #48413B 35%, #302B27 70%, #15110F) 100% 0 / 12px 100% no-repeat,
+      linear-gradient(90deg, rgba(24, 13, 8, .72), rgba(24, 13, 8, .5)),
+      var(--t-board);
+    box-shadow: 4px 0 14px rgba(0, 0, 0, .55);
+  }
+  /* Fleje de hierro bajo el logo */
+  & .sidebar-header { border-bottom: 0; padding-bottom: 1.5rem; }
+  & .sidebar-header::after {
+    left: 0; right: 0; bottom: 0; width: auto; height: 12px;
+    background: var(--rivet) 14px 0 / 52px 12px repeat-x, linear-gradient(#4D463F, #302B27 45%, #1B1714);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, .5);
+  }
+  & .sidebar-header h1 {
+    font-size: 1.02rem; font-weight: 400; letter-spacing: .03em; color: #F0CC85;
+    text-shadow: 0 -1px 0 #120804, 0 1px 0 rgba(255, 214, 150, .25);
+  }
+  & .subtitle { color: var(--text-secondary); }
+  /* Placa de sheriff */
+  & .logo {
+    width: 54px; height: 54px; margin: -3px -4px -3px -6px;
+    clip-path: none; background: none;
+    color: #2A170A; font-size: .78rem; font-weight: 400;
+    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .6));
+    text-shadow: 0 1px 0 rgba(255, 240, 200, .6);
+  }
+  & .logo::before { inset: 0; background: radial-gradient(circle, #F0CF82 0 33%, #9A6A22 34% 37%, #D3A548 38%); clip-path: var(--star); }
+
+  & .nav-group + .nav-group { border-top: 0; position: relative; padding-top: .85rem; }
+  /* Soga entre grupos */
+  & .nav-group + .nav-group::before {
+    content: ''; position: absolute; left: .5rem; right: .5rem; top: 2px; height: 4px; border-radius: 2px;
+    background: var(--rope); opacity: .7; box-shadow: 0 1px 2px rgba(0, 0, 0, .6);
+  }
+  & .nav-group-title { font-family: var(--font-ui); font-weight: 800; letter-spacing: .12em; color: #DDA86C; }
+  & :is(.nav-item, .sidebar-settings) { clip-path: none; border-radius: 4px; color: #F0DDBC; }
+  & .nav-item:hover { color: #FFF0D5; }
+  & .nav-item.active, & .nav-item.active:hover {
+    background: var(--brass); color: #2A170A; font-weight: 800;
+    text-shadow: 0 1px 0 rgba(255, 240, 200, .55);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 220, .8), inset 0 0 0 2px rgba(110, 72, 20, .25), 0 2px 4px rgba(0, 0, 0, .55);
+  }
+  & .nav-item.active::before { display: none; }
+  & .nav-item.active::after { width: 12px; height: 12px; right: 8px; margin-top: -6px; transform: none; background: var(--rivet); }
+  & :is(.sidebar-settings, .workshop-toggle) {
+    border: 1px solid #170C07; background: linear-gradient(rgba(255, 190, 110, .1), rgba(0, 0, 0, .2)), var(--t-board);
+    box-shadow: inset 0 1px 0 rgba(255, 214, 160, .22), 0 2px 3px rgba(0, 0, 0, .4);
+  }
+  & :is(.sidebar-settings, .workshop-toggle):hover { color: #FFE2AE; filter: brightness(1.2); }
+  & .workshop-menu { background: linear-gradient(rgba(24, 13, 8, .6), rgba(24, 13, 8, .6)), var(--t-board); }
+  & .workshop-opt-dot { border-radius: 50%; transform: none; }
+  /* Iconos grabados a fuego */
+  & :is(.nav-item:not(.active), .sidebar-settings) .nav-icon { color: #E9B872; text-shadow: 0 0 5px rgba(255, 120, 20, .55), 0 1px 1px #0D0603; }
+}
+
+/* ---------- 7. Encabezado: letra tallada, farol y soga ---------- */
+[data-theme="western"] {
+  & .view-header h2 {
+    font-size: 1.95rem; font-weight: 400; letter-spacing: .03em;
+    color: #EFC67C;
+    text-shadow: 0 -1px 1px #0B0503, 0 1px 0 rgba(255, 226, 170, .35), 0 3px 6px rgba(0, 0, 0, .7);
+  }
+  /* Farol: aro, tapa, base, parantes, llama y vidrio */
+  & .view-header h2::after {
+    width: 24px; height: 40px; margin: -6px 0 -4px .2rem;
+    mask: none;
+    background:
+      radial-gradient(circle at 50% 100%, transparent 4px, #8A8178 4.5px 6px, transparent 6.5px) 50% 0 / 16px 7px no-repeat,
+      linear-gradient(#8A8178, #3A342F) 50% 7px / 14px 5px no-repeat,
+      linear-gradient(#6B635B, #24201D) 50% 100% / 20px 6px no-repeat,
+      linear-gradient(90deg, #3A342F 0 2px, transparent 2px calc(100% - 2px), #3A342F calc(100% - 2px)) 50% 12px / 18px 23px no-repeat,
+      radial-gradient(ellipse 4px 8px at 50% 62%, #FFF6D8 0 35%, #FFC24A 65%, transparent) 50% 12px / 18px 23px no-repeat,
+      linear-gradient(rgba(255, 150, 40, .5), rgba(255, 190, 80, .75)) 50% 12px / 18px 23px no-repeat;
+    filter: drop-shadow(0 0 9px rgba(255, 170, 50, .75));
+    animation: ww-flicker 4.2s ease-in-out infinite;
+  }
+  & .view-header p { color: #E9CFA6; text-shadow: 0 1px 2px rgba(0, 0, 0, .8); }
+  & .view-header::after { height: 5px; border-radius: 3px; background: var(--rope); box-shadow: 0 2px 3px rgba(0, 0, 0, .6); }
+  & .project-group-title { font-size: .92rem; letter-spacing: .06em; font-weight: 400; color: #EFC67C; text-shadow: 0 -1px 1px #0B0503; }
+  & .project-group-title::before { content: none; }
+  /* Hierro forjado con remaches */
+  & .project-group-sep {
+    border: 0; height: 10px; border-radius: 2px;
+    background: var(--rivet) 6px -1px / 90px 12px repeat-x, linear-gradient(#57504A, #302B27 45%, #1B1714);
+    box-shadow: 0 2px 3px rgba(0, 0, 0, .5);
+  }
+}
+
+/* ---------- 8. Proyectos: pergaminos enmarcados ---------- */
+[data-theme="western"] {
+  & .cards-grid { gap: .9rem; }
+  & .card { padding: 1rem 1.05rem; }
+  & .project-card { padding-bottom: 5px; min-height: 124px; }
+  & .card:not(.skeleton-card)::before { transition: filter var(--t), box-shadow var(--t); }
+  & .project-card > .card-hint { margin-bottom: .5rem; }
+  & .project-card:hover::before { filter: brightness(1.07); }
+  /* Clavos del marco */
+  & .project-card::after {
+    --nail: radial-gradient(circle at 40% 35%, #B8AEA3 0 .6px, #4B443E 1.4px, #1A1613 2.2px, transparent 2.6px) no-repeat;
+    inset: 0; width: auto; height: auto; z-index: 0; pointer-events: none;
+    mask: none; opacity: 1; transform: none;
+    background: var(--nail) 0 0 / 6px 6px, var(--nail) 100% 0 / 6px 6px, var(--nail) 0 100% / 6px 6px, var(--nail) 100% 100% / 6px 6px;
+  }
+  /* Elegida: como si le acercaran un farol */
+  & .project-card.selected { filter: drop-shadow(0 0 13px rgba(255, 170, 40, .62)); }
+  & .project-card.selected::before {
+    background:
+      radial-gradient(90% 120% at 50% 0, rgba(255, 244, 200, .75), rgba(255, 205, 110, .28) 60%, transparent) padding-box,
+      var(--t-paper) padding-box, var(--t-board) border-box;
+    box-shadow: inset 0 0 0 1px #7A4A12, inset 0 0 20px rgba(190, 100, 20, .5), 0 0 0 2px #FFB52E;
+  }
+  & .project-card:focus-visible::before { border-width: 5px; box-shadow: 0 0 0 3px #FFE2AE; }
+  & .project-card.selected .card-scan {
+    inset: 5px; clip-path: none; background: radial-gradient(circle at 50% 0, rgba(255, 200, 90, .8), transparent 75%);
+    opacity: 0; animation: ww-lit .7s ease-out;
+  }
+  & .card-title h3 { font-size: .94rem; font-weight: 400; letter-spacing: .01em; color: #2E170B; text-shadow: 0 1px 0 rgba(255, 244, 214, .7); }
+  /* Marca a fuego */
+  & :is(.card-icon, .detail-icon) { clip-path: none; background: none; }
+  & :is(.card-icon, .detail-icon)::after { clip-path: none; border-radius: 50%; }
+  & .card-icon { height: 40px; color: #3B1A08; text-shadow: 0 0 3px rgba(120, 50, 8, .75), 0 1px 0 rgba(255, 240, 205, .6); }
+  & .card-icon::after, & .project-card.selected .card-icon::after {
+    inset: 0; background: radial-gradient(circle, rgba(120, 62, 20, .3) 45%, rgba(84, 38, 10, .55) 62%, transparent 71%);
+  }
+  & .project-card:hover .card-icon, & .project-card.selected .card-icon { background: none; color: #5A2204; }
+  & .card-git-badges { width: calc(100% + 1.1rem); margin-inline: -.55rem; padding: 0 .6rem; border-top: 1px dashed rgba(96, 54, 22, .55); }
+  & .card-git-dirty::before { border-radius: 50%; transform: none; width: 7px; height: 7px; }
+
+  /* Favorito: estrella de sheriff (el caracter original queda invisible) */
+  & .card-fav-btn { position: relative; width: 24px; }
+  & .card-fav-btn, & .card-fav-btn.is-fav, & .card-fav-btn:hover { color: transparent; }
+  & .card-fav-btn::before, & .card-fav-btn::after {
+    content: ''; position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+    width: 19px; height: 19px; clip-path: var(--star); background: #7A4E2A; transition: transform var(--t);
+  }
+  & .card-fav-btn::after { width: 14px; height: 14px; background: #E2C08E; }
+  & .card-fav-btn.is-fav::before { width: 24px; height: 24px; background: #5E3F12; }
+  & .card-fav-btn.is-fav::after { width: 20px; height: 20px; background: radial-gradient(circle at 42% 36%, #FFF0B8, #E0AE45 45%, #A87420); }
+  & .card-fav-btn:hover::before, & .card-fav-btn:hover::after { transform: rotate(30deg) scale(1.1); }
+}
+
+/* ---------- 9. Detalle, ambiente y barras ---------- */
+[data-theme="western"] {
+  & .detail-head:has(.detail-icon) { border-bottom: 0; padding-bottom: 1.1rem; }
+  & .detail-head:has(.detail-icon)::after { width: 100%; height: 4px; bottom: 0; border-radius: 2px; background: var(--rope); }
+  & .detail-icon { height: 68px; color: #FFCB6B; text-shadow: 0 0 10px rgba(255, 130, 20, .9), 0 1px 2px #000; }
+  & .detail-icon::after { inset: 0; background: radial-gradient(circle, #160A05 50%, #3A1D0D 58%, #8F5A22 62% 66%, #2A160C 69%); }
+  & .detail-head:has(.detail-icon) h3 { font-size: 1.25rem; font-weight: 400; color: #F3CE8A; text-shadow: 0 -1px 1px #0B0503, 0 1px 0 rgba(255, 226, 170, .25); }
+  & .detail-action-group .btn.primary { font-weight: 400; font-size: 1.05rem; letter-spacing: .05em; color: #1E0E05; text-shadow: none; }
+  & :is(.detail-commands, .emu-panel) > h4 { font-family: var(--font-display); font-weight: 400; letter-spacing: .05em; color: #EFC67C; }
+  & :is(.detail-commands, .emu-panel) > h4::after { height: 4px; border-radius: 2px; background: var(--rope); opacity: .75; }
+  & .env-panel { border-color: #6B4226; }
+  & .env-panel > h4 { font-size: .98rem; }
+  & .env-panel:is([data-phase="starting"], [data-phase="stopping"]) { border-color: #C9862A; }
+  & .env-panel[data-phase="up"] { border-color: #FFB52E; box-shadow: inset 0 0 30px rgba(255, 170, 50, .16), 0 0 14px rgba(255, 181, 46, .2); }
+  & .env-panel .emu-controls .btn { font-family: var(--font-ui); font-weight: 800; font-size: .76rem; letter-spacing: 0; }
+  & .env-panel[data-phase="up"] .emu-start:disabled { color: var(--success); background: rgba(90, 115, 30, .2); border-color: #5F7A26; }
+  & .env-steps li.env-step { background: rgba(70, 40, 22, .5); border-left: 0; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(137, 84, 44, .4); }
+
+  /* Lampara de aceite: tubo de vidrio con llama sobre un deposito de laton */
+  & .env-step { --st: #BE9C70; --flame: #35261B; --core: #4A3728; --halo: transparent; }
+  & .env-step:is([data-state="starting"], [data-state="stopping"]) { --st: #FFB52E; --flame: #FFA21F; --core: #FFF0C0; --halo: rgba(255, 160, 30, .8); }
+  & .env-step[data-state="running"] { --st: #A9C25A; --flame: #B8DC4A; --core: #FBFFE0; --halo: rgba(180, 225, 80, .8); }
+  & .env-step[data-state="error"] { --st: #FF8A6B; --flame: #F0401C; --core: #FFC0A8; --halo: rgba(240, 64, 28, .75); }
+  & .env-step-led {
+    width: 14px; height: 22px; transform: none;
+    background:
+      radial-gradient(ellipse 3px 5.5px at 50% 58%, var(--core) 0 30%, var(--flame) 70%, transparent) 50% 0 / 10px 14px no-repeat,
+      linear-gradient(rgba(255, 235, 190, .22), rgba(255, 235, 190, .12)) 50% 1px / 8px 13px no-repeat,
+      linear-gradient(#6B635B, #302B27) 50% 14px / 8px 2px no-repeat,
+      radial-gradient(ellipse 6.5px 4px at 50% 50%, #D9AE56 0 45%, #8F651F 85%, transparent 100%) 50% 100% / 14px 8px no-repeat;
+    filter: drop-shadow(0 0 5px var(--halo));
+  }
+  & .env-step[data-state="running"] .env-step-led { box-shadow: none; animation: ww-flicker 3.4s ease-in-out infinite; }
+  & .env-step[data-state="starting"] .env-step-led { animation: ww-flicker .7s ease-in-out infinite; }
+
+  /* Oro fundido corriendo por un canal de hierro */
+  & :is(.vc-progress-bar, .yt-item-bar, .osd-job-bar, .tp-progress, .fac-progress, .dc-trash-indeterminate,
+    .dd-bar, .gs-bar-track, .tr-meter, .tr-pl-progress, .dc-tree-bar) {
+    background: linear-gradient(#0E0806, #2A211B); border-radius: 8px; box-shadow: inset 0 2px 3px rgba(0, 0, 0, .8);
+  }
+  & .vc-progress-bar { height: 18px; border: 1px solid var(--iron-light); }
+  & :is(#vc-progress-fill, .emu-fill, .yt-item-bar > div, .osd-job-bar-fill.is-running, .tp-progress-bar,
+    .fac-progress-fill, .dc-trash-indeterminate span, .dd-bar-fill, .gs-bar-fill, .tr-meter span, .tr-pl-progress span, .dc-tree-bar span) {
+    border-radius: 7px;
+    background:
+      linear-gradient(rgba(255, 252, 225, .75), transparent 38%, rgba(120, 50, 0, .35)),
+      linear-gradient(90deg, #D9821A, #FFB52E 22%, #FFE08A 38%, #FFA81F 55%, #F0921A 78%, #D9821A) 0 0 / 120px 100%;
+    box-shadow: 0 0 11px rgba(255, 160, 30, .65);
+  }
+  & .env-panel[data-phase="starting"] .emu-fill, & .emu-panel.is-busy .emu-fill,
+  & .video-conv-form:has(#vc-cancel:not(:disabled)) #vc-progress-fill,
+  & .osd-job-bar-fill.is-running { animation: ww-molten 2.2s linear infinite; }
+  & .vc-progress-meta > span:first-child { font-weight: 400; color: #FFC75A; }
+}
+
+/* ---------- 10. Consolas: madera carbonizada ---------- */
+[data-theme="western"] {
+  & :is(.dt-log, .json-block, .osd-codeblock, .cmd-code, .b2b-token-text, .b2b-decoded, .prf-result, .detail-paths) {
+    background: linear-gradient(rgba(12, 7, 5, .9), rgba(12, 7, 5, .9)), var(--t-board);
+    box-shadow: inset 0 2px 8px rgba(0, 0, 0, .8);
+  }
+  & .dt-log { border: 1px solid #0D0705; border-top: 3px solid var(--iron-light); border-radius: 4px; }
+  & .log-error :is(.log-tag, .log-msg) { color: #FF9C80; }
+  & .cmd-item { background: rgba(18, 9, 5, .45); border-left-color: var(--border-strong); border-radius: 4px; }
+  & .cmd-code { color: #FFDF9E; border-radius: 3px; }
+  & .detail-paths { border-left-color: var(--primary); border-radius: 4px; }
+}
+
+/* ---------- 11. Tabs, badges, tablas ---------- */
+[data-theme="western"] {
+  & :is(.os-mode-tab, .settings-tab, .repo-tab) { border-radius: 4px; }
+  & :is(.os-mode-tab.active, .settings-tab.active, .tr-seg button.is-on, .repo-tab.active),
+  & #view-jira .os-mode-tab.active {
+    background: var(--brass); color: #2A170A; text-shadow: 0 1px 0 rgba(255, 240, 200, .5);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 220, .7), 0 1px 3px rgba(0, 0, 0, .5);
+  }
+  & .settings-tab { clip-path: none; }
+  & :is(.dd-tab, .dc-tab) { font-weight: 400; letter-spacing: .02em; }
+  & th { font-family: var(--font-ui); font-weight: 800; }
+  & :is(.parse-card, .onesignal-table) thead th { background: #20120B; color: #E9C58C; }
+  & .env-badge { clip-path: none; border-radius: 4px; border: 1px solid #170C07; }
+  & .env-badge.env-testing { background: var(--brass); color: #2A170A; font-weight: 700; }
+  & :is(.env-badge.env-produccion, .env-opt.active[data-env="Produccion"]) { background: #A83A1E; color: #FFF0D5; }
+  & :is(.dd-kpi-value, .tr-kpi b, .tr-countdown-num) { font-weight: 400; }
+}
+
+/* ---------- 12. Modales, avisos, carga ---------- */
+[data-theme="western"] {
+  & .modal-backdrop { background: radial-gradient(60% 60% at 50% 40%, rgba(60, 30, 10, .6), rgba(10, 5, 3, .88)); }
+  /* Cartel colgado de dos sogas */
+  & .modal::after {
+    content: ''; position: absolute; left: 50%; top: 0; height: 50%; width: min(420px, 60vw); translate: -50% 0;
+    background: var(--rope) 0 0 / 7px 100% no-repeat, var(--rope) 100% 0 / 7px 100% no-repeat;
+    pointer-events: none;
+  }
+  & .modal-dialog {
+    z-index: 1; border: 7px solid transparent; border-radius: 6px;
+    background:
+      linear-gradient(rgba(40, 22, 13, .6), rgba(28, 15, 9, .74)) padding-box,
+      var(--t-board) padding-box,
+      linear-gradient(rgba(255, 190, 110, .18), rgba(0, 0, 0, .15)) border-box,
+      var(--t-board) border-box;
+    box-shadow: inset 0 0 0 1px #150B07, inset 0 0 40px rgba(0, 0, 0, .4), 0 0 0 1px #0D0603, 0 22px 50px rgba(0, 0, 0, .75);
+  }
+  & .modal:not(.hidden) > .modal-dialog { transform-origin: 50% -40vh; animation: ww-sign .45s cubic-bezier(.3, 1.4, .5, 1); }
+  & .modal-head { border-bottom-color: transparent; }
+  & .modal-head h3 { font-size: 1.15rem; font-weight: 400; color: #F3CE8A; text-shadow: 0 -1px 1px #0B0503, 0 1px 0 rgba(255, 226, 170, .25); }
+  & .modal-head::after { left: 0; right: 0; bottom: 0; width: auto; height: 4px; background: var(--rope); }
+  & .cmdk-input { background: transparent; border-width: 0 0 2px; border-radius: 0; box-shadow: none; }
+  & .cc-modal-icon { clip-path: none; border-radius: 50%; }
+
+  & .status { border-radius: 4px; }
+  & :is(.status.loading::before, .os-spinner) { border-radius: 50%; background: #FFB52E; box-shadow: 0 0 8px #FF9A1F; }
+
+  /* Telegrama */
+  & .yt-toast {
+    background: var(--t-paper); border: 1px solid #8A5F30; border-radius: 2px;
+    padding: .5rem .85rem .7rem; min-width: 250px;
+    font-family: 'Courier New', monospace; font-weight: 700;
+    box-shadow: inset 0 0 18px rgba(112, 62, 22, .4), 0 8px 20px rgba(0, 0, 0, .6);
+  }
+  & .yt-toast::before {
+    content: 'TELEGRAMA'; display: block; margin-bottom: .45rem; padding-bottom: .3rem;
+    border-bottom: 3px double #6B4226; font: 400 .9rem/1.2 'Rye', serif; letter-spacing: .18em; text-align: center;
+  }
+  & .yt-toast-success::before { color: #3F5A12; }
+  & .yt-toast-warn::before { color: #8A3F00; }
+  & .yt-toast-error::before { content: 'TELEGRAMA URGENTE'; color: #95260F; }
+  & .cc-tooltip { background: var(--t-paper); border: 1px solid #6B4226; border-radius: 3px; box-shadow: inset 0 0 12px rgba(112, 62, 22, .35), 0 5px 14px rgba(0, 0, 0, .6); }
+
+  & .app-boot-overlay { background: #1B0F0A var(--t-wall); }
+  & .app-boot-spinner {
+    height: 16px; border-color: var(--iron-light); border-radius: 8px;
+    background: linear-gradient(90deg, #D9821A, #FFB52E 22%, #FFE08A 38%, #FFA81F 55%, #F0921A 78%, #D9821A) 0 0 / 120px 100% content-box;
+    animation: ww-molten-1 1.4s linear infinite;
+  }
+  & .app-boot-text { font-weight: 400; letter-spacing: .08em; }
+
+  & .jira-card:not(.skeleton-card) { border-left: 7px solid var(--jira-card-cat); }
+  & .jira-card:hover { filter: brightness(1.05); }
+  /* Sellos de estado: tinta sobre papel */
+  & .jira-card .jira-pill { background: rgba(255, 240, 213, .45); box-shadow: inset 0 0 0 1px currentColor; color: #54341D; }
+  & .jira-card .jira-pill-progress { color: #17554D; }
+  & .jira-card .jira-pill-done { color: #344C0C; }
+  & .jira-card .jira-pill-blocked { color: #8A2410; }
+  & .qrr-drop { background: rgba(18, 9, 5, .45); border-radius: 5px; }
+  & .ol-conn-dot.ol-conn-on { background: radial-gradient(circle, #F4FFC0, #B4D850); box-shadow: 0 0 9px 2px rgba(180, 225, 80, .6); }
+}
+
+/* ---------- 13. Animaciones ---------- */
+@keyframes ww-flicker {
+  0%, 100% { opacity: 1; } 22% { opacity: .86; } 31% { opacity: .97; }
+  48% { opacity: .78; } 60% { opacity: .95; } 78% { opacity: .85; }
+}
+@keyframes ww-dust { to { transform: translateY(240px); } }
+@keyframes ww-lit { from { opacity: 1; } to { opacity: 0; } }
+@keyframes ww-molten { to { background-position: 0 0, 120px 0; } }
+@keyframes ww-molten-1 { to { background-position: 120px 0; } }
+@keyframes ww-sign { from { opacity: 0; transform: translateY(-40px) rotate(-1.6deg); } }
+[data-theme="western"] .view.active > .view-header h2 { animation: none; }
+
+@media (max-width: 1020px) {
+  [data-theme="western"] .view-header h2 { font-size: 1.6rem; }
+}

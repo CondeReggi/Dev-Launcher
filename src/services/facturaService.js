@@ -263,11 +263,186 @@ function parsePedidoId(pedidoIdRaw) {
   return pedidoId;
 }
 
+/* ------------------------------ Overrides manuales (datos de calculo editables) ------------------------------ */
+
 /**
- * Lee el pedido y calcula todos los importes por item + los totales acumulados.
- * Espejo del cuerpo de `ProcesarPedidoAsync` (sin la parte interactiva/consola).
+ * El usuario puede, desde el wizard, cambiar los datos de entrada del calculo:
+ *   - el cliente (=> cambia el Descuento base y el ClienteId del INSERT),
+ *   - el Descuento % a mano (pisa el del cliente),
+ *   - por item: Precio, Cantidad y BonificacionBase.
+ *
+ * Forma:
+ *   {
+ *     cliente:   { id, nombre, descuento } | null,
+ *     descuento: number | null,
+ *     items:     { [itemId]: { precio?, cantidad?, bonificacionBase? } }
+ *   }
+ *
+ * Los overrides solo afectan al calculo y al SQL generado; nunca se escriben en
+ * Productos / Clientes / ItemPedidos.Cantidad (el UPDATE de ItemPedidos mantiene
+ * sus columnas originales, que no incluyen Cantidad).
  */
-async function computeModel(pedidoIdRaw, log) {
+function toNum(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.'));
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function normalizeOverrides(raw) {
+  const o = raw && typeof raw === 'object' ? raw : {};
+  const out = { cliente: null, descuento: null, items: {} };
+
+  if (o.cliente && o.cliente.id != null && o.cliente.id !== '') {
+    const id = parseInt(o.cliente.id, 10);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('ClienteId invalido en los datos modificados.');
+    const d = toNum(o.cliente.descuento);
+    out.cliente = {
+      id,
+      nombre: o.cliente.nombre == null ? '' : String(o.cliente.nombre),
+      descuento: Number.isNaN(d) ? null : d
+    };
+  }
+
+  const desc = toNum(o.descuento);
+  if (Number.isNaN(desc)) throw new Error('El Descuento ingresado no es un numero valido.');
+  out.descuento = desc;
+
+  const items = o.items && typeof o.items === 'object' ? o.items : {};
+  for (const key of Object.keys(items)) {
+    const it = items[key] || {};
+    const entry = {};
+    for (const field of ['precio', 'cantidad', 'bonificacionBase']) {
+      const n = toNum(it[field]);
+      if (n === null) continue;
+      if (Number.isNaN(n)) throw new Error(`Item ${key}: "${field}" no es un numero valido.`);
+      if (field === 'cantidad' && n <= 0) throw new Error(`Item ${key}: la cantidad debe ser mayor a 0.`);
+      if (field === 'precio' && n < 0) throw new Error(`Item ${key}: el precio no puede ser negativo.`);
+      entry[field] = n;
+    }
+    if (Object.keys(entry).length) out.items[String(key)] = entry;
+  }
+  return out;
+}
+
+/**
+ * Calculo puro (sin DB) a partir de los datos base leidos de la base + overrides.
+ * Es la UNICA ruta de calculo: la usan getPedido, recalc (vista, sin DB) y build.
+ *
+ * @param {object} base  { pedido, rows } tal como lo devuelve fetchBase()
+ * @param {object} overridesRaw  ver normalizeOverrides
+ */
+function computeFromBase(base, overridesRaw, log) {
+  if (!base || !base.pedido || !Array.isArray(base.rows)) {
+    throw new Error('Datos base del pedido invalidos: volve a abrir el pedido.');
+  }
+  const ov = normalizeOverrides(overridesRaw);
+  const bp = base.pedido;
+  const changes = [];
+
+  const descuentoOriginal = Number(bp.descuento);
+  let clienteId = bp.clienteId;
+  let clienteNombre = bp.clienteNombre;
+  let descuentoCliente = descuentoOriginal;
+
+  if (ov.cliente && ov.cliente.id !== bp.clienteId) {
+    clienteId = ov.cliente.id;
+    clienteNombre = ov.cliente.nombre || `Cliente ${ov.cliente.id}`;
+    if (ov.cliente.descuento != null) descuentoCliente = ov.cliente.descuento;
+    changes.push(`Cliente: ${bp.clienteId} (${bp.clienteNombre}) -> ${clienteId} (${clienteNombre})`);
+  }
+
+  let descuento = descuentoCliente;
+  if (ov.descuento != null && ov.descuento !== descuentoCliente) {
+    descuento = ov.descuento;
+  }
+  if (descuento !== descuentoOriginal) {
+    changes.push(`Descuento: ${descuentoOriginal}% -> ${descuento}%`);
+  }
+
+  const pedido = {
+    ...bp,
+    clienteId,
+    clienteNombre,
+    descuento,
+    clienteIdOriginal: bp.clienteId,
+    clienteNombreOriginal: bp.clienteNombre,
+    descuentoOriginal,
+    descuentoCliente
+  };
+
+  const items = [];
+  const skipped = [];
+  const totals = {
+    totalIva: 0,
+    totalPercepcionIva: 0,
+    totalPercepcionUrsea: 0,
+    totalBonificacion: 0,
+    totalImporteNeto: 0,
+    totalImporteAuxiliar: 0,
+    totalRedondeo: 0,
+    totalFinal: 0,
+    totalSinRedondeo: 0
+  };
+
+  for (const row of base.rows) {
+    if (!row.productoEncontrado) {
+      log && log('warn', `Producto ${row.productoId} no encontrado en la base.`);
+      skipped.push({ itemId: row.itemId, productoId: row.productoId });
+      continue;
+    }
+
+    const original = {
+      precio: Number(row.precio),
+      cantidad: Number(row.cantidad),
+      bonificacionBase: Number(row.bonificacionBase)
+    };
+    const o = ov.items[String(row.itemId)] || {};
+    const precio = o.precio != null ? o.precio : original.precio;
+    const cantidad = o.cantidad != null ? o.cantidad : original.cantidad;
+    const bonifBase = o.bonificacionBase != null ? o.bonificacionBase : original.bonificacionBase;
+    const modified = {
+      precio: precio !== original.precio,
+      cantidad: cantidad !== original.cantidad,
+      bonificacionBase: bonifBase !== original.bonificacionBase
+    };
+    if (modified.precio) changes.push(`Item ${row.itemId} (${row.material}) Precio: ${original.precio} -> ${precio}`);
+    if (modified.cantidad) changes.push(`Item ${row.itemId} (${row.material}) Cantidad: ${original.cantidad} -> ${cantidad}`);
+    if (modified.bonificacionBase) changes.push(`Item ${row.itemId} (${row.material}) BonificacionBase: ${original.bonificacionBase} -> ${bonifBase}`);
+
+    const c = calcularTodo(precio, cantidad, bonifBase, descuento);
+
+    items.push({
+      itemId: row.itemId,
+      productoId: row.productoId,
+      material: row.material,
+      descripcion: row.descripcion,
+      cantidad,
+      precio,
+      bonificacionBase: bonifBase,
+      original,
+      modified,
+      ...c
+    });
+
+    totals.totalIva += c.iva;
+    totals.totalPercepcionIva += c.percepcionIVA;
+    totals.totalPercepcionUrsea += c.percepcionURSEA;
+    totals.totalBonificacion += c.bonificacion;
+    totals.totalImporteNeto += c.importeNeto;
+    totals.totalImporteAuxiliar += c.importeAuxiliar;
+    totals.totalRedondeo += c.redondeo;
+    totals.totalFinal += c.total;
+    totals.totalSinRedondeo += c.totalSinRedondeo;
+  }
+
+  return { pedido, items, skipped, totals, changes, base };
+}
+
+/**
+ * Lee de la base la cabecera del pedido (+ cliente) y sus items con los datos del
+ * producto. Devuelve los datos "crudos" que despues consume computeFromBase.
+ */
+async function fetchBase(pedidoIdRaw, log) {
   const pedidoId = parsePedidoId(pedidoIdRaw);
   const cfg = getFacturaConfig();
   const timeout = cfg.requestTimeoutMs || 30000;
@@ -321,64 +496,102 @@ async function computeModel(pedidoIdRaw, log) {
 
   log && log('info', `Pedido ${pedido.id} | Cliente ${pedido.clienteId} | Descuento: ${descuento}%`);
 
-  const rows = (itemsRes && itemsRes.recordset) || [];
-  const items = [];
-  const skipped = [];
+  const rows = ((itemsRes && itemsRes.recordset) || []).map((r) => ({
+    itemId: r.ItemId,
+    productoId: r.ProductoId,
+    productoEncontrado: r.ProductoEncontrado != null,
+    material: r.Material,
+    descripcion: r.Descripcion,
+    cantidad: r.Cantidad == null ? null : Number(r.Cantidad),
+    precio: r.Precio == null ? null : Number(r.Precio),
+    bonificacionBase: r.BonificacionBase == null ? null : Number(r.BonificacionBase)
+  }));
 
-  const totals = {
-    totalIva: 0,
-    totalPercepcionIva: 0,
-    totalPercepcionUrsea: 0,
-    totalBonificacion: 0,
-    totalImporteNeto: 0,
-    totalImporteAuxiliar: 0,
-    totalRedondeo: 0,
-    totalFinal: 0,
-    totalSinRedondeo: 0
-  };
+  return { pedido, rows };
+}
 
-  for (const row of rows) {
-    if (row.ProductoEncontrado == null) {
-      log && log('warn', `Producto ${row.ProductoId} no encontrado en la base.`);
-      skipped.push({ itemId: row.ItemId, productoId: row.ProductoId });
-      continue;
-    }
-
-    const precio = Number(row.Precio);
-    const cantidad = Number(row.Cantidad);
-    const bonifBase = Number(row.BonificacionBase);
-
-    const c = calcularTodo(precio, cantidad, bonifBase, descuento);
-
-    items.push({
-      itemId: row.ItemId,
-      productoId: row.ProductoId,
-      material: row.Material,
-      descripcion: row.Descripcion,
-      cantidad,
-      precio,
-      bonificacionBase: bonifBase,
-      ...c
-    });
-
-    totals.totalIva += c.iva;
-    totals.totalPercepcionIva += c.percepcionIVA;
-    totals.totalPercepcionUrsea += c.percepcionURSEA;
-    totals.totalBonificacion += c.bonificacion;
-    totals.totalImporteNeto += c.importeNeto;
-    totals.totalImporteAuxiliar += c.importeAuxiliar;
-    totals.totalRedondeo += c.redondeo;
-    totals.totalFinal += c.total;
-    totals.totalSinRedondeo += c.totalSinRedondeo;
+function logModelSummary(model, log) {
+  if (!log) return;
+  if (model.changes && model.changes.length) {
+    log('warn', `Calculando con ${model.changes.length} dato(s) modificado(s) a mano: ${model.changes.join(' | ')}`);
   }
-
-  if (!items.length) {
-    log && log('warn', 'El pedido no tiene items facturables (Cantidad > 0 con producto valido).');
+  if (!model.items.length) {
+    log('warn', 'El pedido no tiene items facturables (Cantidad > 0 con producto valido).');
   } else {
-    log && log('success', `${items.length} item(s) calculados. Total final: ${raw(totals.totalFinal)}.`);
+    log('success', `${model.items.length} item(s) calculados. Total final: ${raw(model.totals.totalFinal)}.`);
   }
+}
 
-  return { pedido, items, skipped, totals };
+/**
+ * Si el usuario eligio otro cliente, se relee de la base (fuente autoritativa del
+ * nombre y del Descuento) antes de calcular: no se confia en lo que manda la vista.
+ */
+async function resolveClienteOverride(overridesRaw) {
+  const ov = overridesRaw && typeof overridesRaw === 'object' ? { ...overridesRaw } : {};
+  if (!ov.cliente || ov.cliente.id == null || ov.cliente.id === '') return ov;
+  const id = parseInt(ov.cliente.id, 10);
+  if (!Number.isInteger(id) || id <= 0) throw new Error('ClienteId invalido en los datos modificados.');
+  const c = await getCliente(id);
+  if (!c) throw new Error(`El cliente ${id} no existe en la base.`);
+  ov.cliente = { id: c.id, nombre: c.nombre, descuento: c.descuento };
+  return ov;
+}
+
+/**
+ * Lee el pedido y calcula todos los importes por item + los totales acumulados.
+ * Espejo del cuerpo de `ProcesarPedidoAsync` (sin la parte interactiva/consola).
+ * `overrides` opcional (ver normalizeOverrides).
+ */
+async function computeModel(pedidoIdRaw, log, overrides) {
+  const base = await fetchBase(pedidoIdRaw, log);
+  const ov = await resolveClienteOverride(overrides);
+  const model = computeFromBase(base, ov, log);
+  logModelSummary(model, log);
+  return model;
+}
+
+/** Recalculo sin tocar la base: la vista manda los datos base que ya tiene + overrides. */
+function recalc(base, overrides) {
+  return computeFromBase(base, overrides, null);
+}
+
+/* ------------------------------ Clientes (para cambiar el cliente del calculo) ------------------------------ */
+
+const QUERY_CLIENTES = `
+  SELECT c.Id AS Id, c.Nombre AS Nombre, c.Descuento AS Descuento
+  FROM Clientes c
+  ORDER BY c.Nombre;
+`;
+
+async function listClientes(log) {
+  const cfg = getFacturaConfig();
+  const p = await getPool();
+  const req = p.request();
+  req.timeout = cfg.requestTimeoutMs || 30000;
+  let res;
+  try {
+    res = await req.query(QUERY_CLIENTES);
+  } catch (e) {
+    logger.error('SQL factura listClientes fallo:', e && e.message);
+    throw new Error('Consulta de clientes a SQL Server fallo: ' + (e && e.message ? e.message : String(e)));
+  }
+  const list = ((res && res.recordset) || []).map((r) => ({
+    id: r.Id, nombre: r.Nombre, descuento: Number(r.Descuento)
+  }));
+  log && log('info', `${list.length} cliente(s) disponibles.`);
+  return list;
+}
+
+async function getCliente(id) {
+  const cfg = getFacturaConfig();
+  const p = await getPool();
+  const m = loadSqlModule();
+  const req = p.request();
+  req.timeout = cfg.requestTimeoutMs || 30000;
+  req.input('id', m.Int, id);
+  const res = await req.query('SELECT Id, Nombre, Descuento FROM Clientes WHERE Id = @id;');
+  const r = res && res.recordset && res.recordset[0];
+  return r ? { id: r.Id, nombre: r.Nombre, descuento: Number(r.Descuento) } : null;
 }
 
 /* ------------------------------ Generacion del SQL ------------------------------ */
@@ -441,7 +654,7 @@ async function buildFactura(opts, log) {
   }
   const redondeoOption = String(opts.redondeoOption || '5');
 
-  const model = await computeModel(opts.pedidoId, log);
+  const model = await computeModel(opts.pedidoId, log, opts.overrides);
   const { pedido, items, totals } = model;
 
   if (!items.length) {
@@ -534,6 +747,12 @@ function clearHistory() {
 // como para el boton "Guardar .sql".
 function formatFullSql(result) {
   const parts = [];
+  // Solo si hubo datos modificados a mano: deja constancia en el script (sin overrides
+  // el SQL queda byte a byte igual al de la app original).
+  if (result.changes && result.changes.length) {
+    parts.push('-- OJO: calculado con datos modificados a mano (no se guardan en Productos/Clientes/ItemPedidos.Cantidad):\n' +
+      result.changes.map((c) => '--   ' + c).join('\n'));
+  }
   if (result.updates && result.updates.length) parts.push('-- UPDATES:\n' + result.updates.join('\n'));
   if (result.insertFactura) parts.push('-- INSERT FACTURA:\n' + result.insertFactura);
   if (result.updateEstadoPedido) parts.push('-- UPDATE ESTADO PEDIDO:\n' + result.updateEstadoPedido);
@@ -583,6 +802,8 @@ module.exports = {
   getInfo,
   searchPedidos,
   getPedido: computeModel,
+  recalc,
+  listClientes,
   buildFactura,
   shutdown,
   // Historial local de scripts generados (no toca la base)

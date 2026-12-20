@@ -24,6 +24,7 @@
     deudas:         document.getElementById('view-deudas'),
     'gastos-stats': document.getElementById('view-gastos-stats'),
     calistenia:     document.getElementById('view-calistenia'),
+    diskClean:      document.getElementById('view-diskClean'),
     jsonTool:       document.getElementById('view-jsonTool'),
     jwtDecode:      document.getElementById('view-jwtDecode'),
     hosts:          document.getElementById('view-hosts')

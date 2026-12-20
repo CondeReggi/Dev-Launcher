@@ -1,0 +1,146 @@
+/* ==========================================================================
+   TOKENS (valores del tema Cybercore, el default)
+   theme/classic.css los pisa cuando <html data-theme="classic">. Unica fuente de verdad de color, tipografia, forma y tiempos. Se carga antes
+   que styles.css (estructura) y que theme/cybercore.css (piel).
+   ========================================================================== */
+
+/* ---------- Fuentes (locales: la CSP no permite origenes remotos) ---------- */
+@font-face {
+  font-family: 'Inter';
+  src: url('../fonts/Inter-var.woff2') format('woff2');
+  font-weight: 100 900; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'Oxanium';
+  src: url('../fonts/Oxanium-var.woff2') format('woff2');
+  font-weight: 200 800; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../fonts/JetBrainsMono-var.woff2') format('woff2');
+  font-weight: 100 800; font-style: normal; font-display: swap;
+}
+
+/* Iconos: subset de Lucide (ISC). El mismo archivo tiene dos juegos de codepoints:
+   - 'Cyber Icons': los emojis/simbolos que la app ya usa como icono (carpeta,
+     tacho, play, ...) redibujados como trazo lineal. Va primero en los stacks y
+     `unicode-range` la limita a esos codigos, asi cualquier vista que escriba un
+     emoji-icono lo pinta con la linea grafica de la app, sin tocar su JS.
+   - 'Lucide': los codigos propios (zona privada), para los iconos via CSS (.ic-*).
+   Un emoji nuevo que no este en la lista sale con la fuente del sistema. */
+@font-face {
+  font-family: 'Cyber Icons';
+  src: url('../fonts/lucide-subset.woff2') format('woff2');
+  font-display: block;
+  unicode-range: U+2197, U+21A9, U+21BA, U+21BB, U+2315, U+238B, U+23ED, U+23F1, U+23F3, U+23F8,
+    U+25A6, U+25B6, U+2606, U+2630, U+267E, U+2699, U+26A0, U+26A1, U+2705, U+270E, U+2713-2717,
+    U+2795, U+27F3, U+29C9, U+2B07, U+2601, U+1F39E, U+1F3AC, U+1F3B2, U+1F3B5, U+1F3C6, U+1F3CB, U+1F3F7, U+1F441, U+1F464, U+1F465,
+    U+1F4AA, U+1F4B0, U+1F4B3, U+1F4BB, U+1F4BE, U+1F4C1, U+1F4C2, U+1F4C4, U+1F4C5, U+1F4C8, U+1F4CA,
+    U+1F4CB, U+1F4DC, U+1F4DD, U+1F4E1, U+1F4E7, U+1F4F1, U+1F4F7, U+1F4FA, U+1F507, U+1F50A,
+    U+1F50D, U+1F510, U+1F511, U+1F514, U+1F517, U+1F525, U+1F527, U+1F552, U+1F553, U+1F576,
+    U+1F5A5, U+1F5BC, U+1F5C2, U+1F5D1, U+1F5D3, U+1F6AB, U+1F6E0, U+1F6E1, U+1F938, U+1F9D8, U+1F9F9, U+1F9FE;
+}
+@font-face {
+  font-family: 'Lucide';
+  src: url('../fonts/lucide-subset.woff2') format('woff2');
+  font-display: block;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* ---------- Paleta ---------- */
+  --background: #08090C;
+  --sidebar: #0B0C10;
+  --surface: #111217;
+  --surface-hover: #191B21;
+  --surface-elevated: #1D2027;
+  --surface-inset: #0C0D11;
+  --console: #050608;
+
+  --primary: #C8FF00;
+  --primary-hover: #DEFF55;
+  --primary-glow: rgba(200, 255, 0, 0.25);
+  --primary-dim: #8FB800;
+  --on-primary: #0A0C02;
+
+  --secondary: #A855F7;
+  --secondary-soft: #C99BFF;
+  --secondary-glow: rgba(168, 85, 247, 0.20);
+
+  --text-primary: #F4F5F7;
+  --text-secondary: #A1A1AA;
+  --text-faint: #8B8F9B;   /* texto terciario legible */
+  --text-muted: #636773;   /* solo decorativo: no llega a AA sobre el fondo */
+
+  --border: #30333B;
+  --border-strong: #4A4E59;
+  --border-active: #C8FF00;
+
+  --success: #76FF03;  --success-soft: #A9FF63;
+  --warning: #FFB800;  --warning-soft: #FFD35C;
+  --danger:  #FF365E;  --danger-soft:  #FF8AA1;  --danger-hover: #FF5C7C;
+  --info:    #00D9FF;  --info-soft:    #7CEBFF;
+  --on-danger: #14020A;
+
+  /* Categorias de movimiento (modulo Entrenamiento): tonos discretos para
+     distinguir empuje / tiron / piernas / core / habilidades / complementos. */
+  --cat-push: #FF8A5B;
+  --cat-pull: #5AA9FF;
+  --cat-legs: #B98CFF;
+  --cat-core: #F5C451;
+  --cat-skills: #3DD6C0;
+  --cat-other: #9AA3B2;
+
+  /* Matices puntuales: en Cybercore coinciden con un color de arriba, pero el tema
+     clasico usa un tono propio en cada uno. */
+  --secondary-bright: var(--secondary-soft);
+  --success-bright: var(--success-soft);
+  --online: var(--success);
+  --star: var(--warning);
+  --text-bright: var(--text-secondary);
+  --mark: var(--primary);  --mark-active: var(--warning);  --on-mark: var(--on-primary);
+
+  /* Tripletes para rgba(var(--x-rgb), alfa) */
+  --background-rgb: 8, 9, 12;
+  --primary-rgb: 200, 255, 0;
+  --secondary-rgb: 168, 85, 247;
+  --success-rgb: 118, 255, 3;
+  --online-rgb: 118, 255, 3;
+  --warning-rgb: 255, 184, 0;
+  --danger-rgb: 255, 54, 94;
+  --info-rgb: 0, 217, 255;
+  --neutral-rgb: 161, 161, 170;
+
+  /* ---------- Tipografia ---------- */
+  --font-display: 'Cyber Icons', 'Oxanium', 'Inter', 'Segoe UI', sans-serif;
+  --font-ui: 'Cyber Icons', 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cyber Icons', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  --font-ui-alt: var(--font-ui);      /* Jira */
+  --font-mono-alt: var(--font-mono);
+
+  /* ---------- Forma ---------- */
+  --radius: 2px;
+  /* Radios por tamano (px en el tema clasico): aca todos son casi rectos. */
+  --r-2: var(--radius);   --r-3: var(--radius);   --r-4: var(--radius);   --r-6: var(--radius);
+  --r-7: var(--radius);   --r-8: var(--radius);   --r-9: var(--radius);   --r-10: var(--radius);
+  --r-12: var(--radius);  --r-14: var(--radius);  --r-16: var(--radius);  --r-pill: var(--radius);
+  --cut: 14px;      /* paneles */
+  --cut-sm: 8px;    /* botones, chips, filas */
+  --hexagon: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+
+  /* ---------- Movimiento ---------- */
+  --t-fast: .15s;
+  --t: .2s;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+
+  /* ---------- Alias historicos (los usa styles.css y el JS de las vistas) ---------- */
+  --bg: var(--background);
+  --bg-2: var(--surface);
+  --bg-3: var(--surface-elevated);
+  --fg: var(--text-primary);
+  --fg-dim: var(--text-secondary);
+  --accent: var(--primary);
+  --accent-hover: var(--primary-hover);
+  --warn: var(--warning);
+}

@@ -154,6 +154,30 @@ function descriptionToText(desc) {
   return adfToText(desc).replace(/\n{3,}/g, '\n\n').trim();
 }
 
+// Menciones reales (nodos ADF `mention`) de un comentario: [{accountId, displayName}].
+// El renderer las usa al editar para no perder las etiquetas que ya tenia.
+function adfMentions(node, out = new Map()) {
+  if (!node || typeof node !== 'object') return out;
+  if (Array.isArray(node)) { node.forEach(n => adfMentions(n, out)); return out; }
+  if (node.type === 'mention' && node.attrs && node.attrs.id) {
+    const displayName = String(node.attrs.text || '').replace(/^@/, '');
+    if (displayName) out.set(displayName, node.attrs.id);
+  }
+  if (Array.isArray(node.content)) adfMentions(node.content, out);
+  return out;
+}
+
+function mapComment(c) {
+  return {
+    id: c.id,
+    author: mapUser(c.author),
+    body: descriptionToText(c.body),
+    mentions: [...adfMentions(c.body)].map(([displayName, accountId]) => ({ accountId, displayName })),
+    created: c.created || '',
+    updated: c.updated || ''
+  };
+}
+
 /* ---------------- Mapeo de issue a forma plana para la UI ---------------- */
 
 function mapUser(u) {
@@ -236,13 +260,7 @@ async function getIssueDetail(issueKey, log) {
 
   const issue = mapIssue(data, cfg.baseUrl);
   const commentField = (data.fields && data.fields.comment) || {};
-  const comments = (Array.isArray(commentField.comments) ? commentField.comments : []).map(c => ({
-    id: c.id,
-    author: mapUser(c.author),
-    body: descriptionToText(c.body),
-    created: c.created || '',
-    updated: c.updated || ''
-  }));
+  const comments = (Array.isArray(commentField.comments) ? commentField.comments : []).map(mapComment);
 
   log && log('success', `Detalle de ${issueKey} OK (${comments.length} comentarios).`);
   return { issue, comments };
@@ -384,13 +402,7 @@ async function addComment(issueKey, text, mentions, log) {
   );
   log && log('success', `Comentario agregado a ${issueKey}.`);
   return {
-    comment: {
-      id: data.id,
-      author: mapUser(data.author),
-      body: descriptionToText(data.body),
-      created: data.created || '',
-      updated: data.updated || ''
-    }
+    comment: mapComment(data)
   };
 }
 
@@ -418,13 +430,7 @@ async function editComment(issueKey, commentId, text, mentions, log) {
   }
   log && log('success', `Comentario ${commentId} actualizado en ${issueKey}.`);
   return {
-    comment: {
-      id: data.id,
-      author: mapUser(data.author),
-      body: descriptionToText(data.body),
-      created: data.created || '',
-      updated: data.updated || ''
-    }
+    comment: mapComment(data)
   };
 }
 

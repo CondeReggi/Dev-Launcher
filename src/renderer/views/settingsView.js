@@ -26,6 +26,8 @@
 
   // Tab especial (no es config): gestiona que solapas de la barra se ven.
   const SPECIAL_SECTIONS = '__sections';
+  // Idem: elegir el tema visual (theme/theme.js).
+  const SPECIAL_THEME = '__theme';
 
   // State
   let baseline = {};   // defaults from sendQr.config.js
@@ -158,6 +160,23 @@
       });
       input.value = ['Testing', 'Produccion'].includes(value) ? value : 'Produccion';
       input.addEventListener('change', () => setAt(working, dottedPath, input.value));
+    } else if (dottedPath === 'outlook.provider') {
+      // Origen de los correos de la vista "Codigos TuPase".
+      input = document.createElement('select');
+      ['outlook', 'gmail'].forEach((p) => {
+        const opt = document.createElement('option');
+        opt.value = p;
+        opt.textContent = p === 'gmail' ? 'Gmail (IMAP)' : 'Outlook (Microsoft Graph)';
+        input.appendChild(opt);
+      });
+      input.value = value === 'gmail' ? 'gmail' : 'outlook';
+      input.addEventListener('change', () => setAt(working, dottedPath, input.value));
+    } else if (dottedPath === 'outlook.gmailAppPassword') {
+      input = document.createElement('input');
+      input.type = 'password';
+      input.autocomplete = 'off';
+      input.value = value == null ? '' : String(value);
+      input.addEventListener('input', () => setAt(working, dottedPath, input.value));
     } else {
       // string
       const isLong = typeof value === 'string' && value.length > 80;
@@ -275,8 +294,51 @@
     $body.appendChild(resetRow);
   }
 
+  // Panel "Tema": una opcion por tema con una miniatura. Aplica al instante.
+  function renderThemePanel() {
+    const hint = document.createElement('p');
+    hint.className = 'settings-empty';
+    hint.textContent = 'Elegi el aspecto de la app. Se aplica al instante (no requiere Guardar).';
+    $body.appendChild(hint);
+
+    const list = document.createElement('div');
+    list.className = 'theme-list';
+    list.setAttribute('role', 'radiogroup');
+    list.setAttribute('aria-label', 'Tema');
+    window.__theme.THEMES.forEach((t) => {
+      const card = document.createElement('label');
+      card.className = 'theme-card';
+
+      const preview = document.createElement('span');
+      preview.className = 'theme-preview';
+      preview.dataset.preview = t.id;
+      preview.setAttribute('aria-hidden', 'true');
+      preview.innerHTML = '<i class="tp-side"><b></b><b></b><b></b></i><i class="tp-main"><b class="tp-title"></b><b class="tp-card"></b><b class="tp-card"></b><b class="tp-btn"></b></i>';
+
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'app-theme';
+      radio.value = t.id;
+      radio.checked = window.__theme.get() === t.id;
+      radio.addEventListener('change', () => { if (radio.checked) window.__theme.set(t.id); });
+
+      const name = document.createElement('span');
+      name.className = 'theme-name';
+      name.append(radio, t.name);
+
+      const desc = document.createElement('span');
+      desc.className = 'theme-desc';
+      desc.textContent = t.description;
+
+      card.append(preview, name, desc);
+      list.appendChild(card);
+    });
+    $body.appendChild(list);
+  }
+
   function renderSection(sectionKey) {
     $body.innerHTML = '';
+    if (sectionKey === SPECIAL_THEME) { renderThemePanel(); return; }
     if (sectionKey === SPECIAL_SECTIONS) { renderSectionsPanel(); return; }
     const sectionVal = working[sectionKey];
     if (sectionVal == null) {
@@ -317,6 +379,7 @@
   function renderTabs() {
     $tabs.innerHTML = '';
     $tabs.appendChild(makeGroupLabel('Vista'));
+    $tabs.appendChild(makeTab(SPECIAL_THEME, 'Tema'));
     $tabs.appendChild(makeTab(SPECIAL_SECTIONS, 'Solapas visibles'));
     $tabs.appendChild(makeGroupLabel('Configuracion'));
     SECTIONS.forEach(s => $tabs.appendChild(makeTab(s, LABELS[s] || s)));

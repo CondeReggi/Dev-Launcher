@@ -441,15 +441,62 @@
     $modalTitle.textContent = `Editar: ${user.displayName || user.id}`;
     $editId.textContent = user.id || '';
     $editDisplay.textContent = user.displayName || '';
-    const ids = Array.isArray(user.identities) ? user.identities : [];
-    $editIdentities.textContent = ids.length
-      ? ids.map(i => `${i.signInType}=${i.issuerAssignedId}  (${i.issuer})`).join('   |   ')
-      : '(sin identities)';
+    renderIdentities(user);
     renderEditFields(user);
     clearEditStatus();
     $modal.classList.remove('hidden');
     $modal.setAttribute('aria-hidden', 'false');
   }
+
+  /* ---------- Login con documento (identity signInType=userName) ---------- */
+
+  const $docRow   = document.getElementById('gu-edit-doclogin');
+  const $docInput = document.getElementById('gu-edit-doclogin-input');
+  const $docBtn   = document.getElementById('gu-edit-doclogin-btn');
+
+  function renderIdentities(user) {
+    const ids = Array.isArray(user.identities) ? user.identities : [];
+    $editIdentities.textContent = ids.length
+      ? ids.map(i => `${i.signInType}=${i.issuerAssignedId}  (${i.issuer})`).join('   |   ')
+      : '(sin identities)';
+    const hasDocLogin = ids.some(i => i.signInType === 'userName');
+    $docRow.classList.toggle('hidden', hasDocLogin);
+    if (!hasDocLogin) {
+      const doc = getExtVal(user, 'Documento');
+      $docInput.value = doc == null ? '' : String(doc);
+      $docBtn.disabled = false;
+    }
+  }
+
+  async function addDocLogin() {
+    if (!editingUser) return;
+    const documento = $docInput.value.trim();
+    if (!documento) { setEditStatus('error', 'Ingresa el documento.'); return; }
+    const env = currentEnvForList || currentEnv();
+    if (env === 'Produccion' && !confirm(`Asignar login con documento "${documento}" a ${editingUser.displayName || editingUser.id} en PRODUCCION?`)) return;
+
+    $docBtn.disabled = true;
+    setEditStatus('loading', 'Asignando acceso con documento...');
+    const off = window.api.graphUsers.onLog(p => appendLog(p.kind, p.message, p.ts));
+    try {
+      const r = await window.api.graphUsers.addDocumentLogin({ env, id: editingUser.id, document: documento });
+      if (!r.ok) throw new Error(r.error);
+      const { identities, ...rest } = r.data.patch;
+      editingUser.identities = identities;
+      Object.assign(editingUser, rest); // extension Documento si estaba vacia
+      renderIdentities(editingUser);
+      renderEditFields(editingUser);
+      applyFilter();
+      setEditStatus('success', `Acceso con documento ${documento} asignado. Ya puede loguearse con el documento.`);
+    } catch (e) {
+      setEditStatus('error', e.message);
+      $docBtn.disabled = false;
+    } finally {
+      off && off();
+    }
+  }
+
+  $docBtn.addEventListener('click', addDocLogin);
 
   function closeEdit() {
     $modal.classList.add('hidden');
@@ -502,6 +549,94 @@
       $editReset.disabled = false;
     }
   }
+
+  /* ---------- Create modal (port de Usuarios/Create/Azure del concentrador) ---------- */
+
+  const $addBtn        = document.getElementById('gu-add');
+  const $cModal        = document.getElementById('gu-create-modal');
+  const $cEnv          = document.getElementById('gu-create-env');
+  const $cStatus       = document.getElementById('gu-create-status');
+  const $cSave         = document.getElementById('gu-create-save');
+  const cf = (id) => document.getElementById('gu-c-' + id);
+
+  const setCreateStatus = (kind, msg) => {
+    $cStatus.className = `status show ${kind}`;
+    $cStatus.textContent = msg;
+  };
+
+  function openCreate() {
+    ['upn', 'password', 'name', 'surname', 'email', 'nick', 'doc', 'tipodoc', 'phone'].forEach(k => { cf(k).value = ''; });
+    cf('tenant').value = '9999';
+    cf('chofer').checked = true;
+    cf('pista').checked = false;
+    $cEnv.textContent = currentEnv();
+    $cStatus.className = 'status';
+    $cStatus.textContent = '';
+    $cSave.disabled = false;
+    $cModal.classList.remove('hidden');
+    $cModal.setAttribute('aria-hidden', 'false');
+    cf('upn').focus();
+  }
+
+  function closeCreate() {
+    $cModal.classList.add('hidden');
+    $cModal.setAttribute('aria-hidden', 'true');
+  }
+
+  async function saveCreate() {
+    const user = {
+      userPrincipalName: cf('upn').value.trim(),
+      password: cf('password').value,
+      name: cf('name').value.trim(),
+      surname: cf('surname').value.trim(),
+      emailContacto: cf('email').value.trim(),
+      mailNickname: cf('nick').value.trim(),
+      document: cf('doc').value.trim(),
+      tipoDocumento: cf('tipodoc').value.trim(),
+      phone: cf('phone').value.trim(),
+      tenantId: cf('tenant').value.trim(),
+      chofer: cf('chofer').checked,
+      pista: cf('pista').checked
+    };
+    if (!user.userPrincipalName || !user.password) {
+      setCreateStatus('error', 'userPrincipalName y contrasena son obligatorios.');
+      return;
+    }
+    const env = currentEnv();
+    if (env === 'Produccion' && !confirm(`Vas a crear el usuario "${user.userPrincipalName}" en PRODUCCION. ¿Continuar?`)) return;
+
+    $cSave.disabled = true;
+    setCreateStatus('loading', `Creando usuario en ${env}...`);
+    const off = window.api.graphUsers.onLog(p => appendLog(p.kind, p.message, p.ts));
+    try {
+      const r = await window.api.graphUsers.create({ env, user });
+      if (!r.ok) throw new Error(r.error);
+      setCreateStatus('success', `Usuario creado: ${r.data.displayName || user.userPrincipalName} (id=${r.data.id}).`);
+      setStatus('success', `Usuario creado en ${env}: ${user.userPrincipalName} (id=${r.data.id}).`);
+      // Refrescar la lista si la que esta en pantalla es del mismo ambiente.
+      if (allUsers.length && currentEnvForList === env) {
+        try {
+          const g = await window.api.graphUsers.get({ env, id: r.data.id });
+          if (g.ok && g.data.user) { allUsers.unshift(g.data.user); applyFilter(); }
+        } catch (_) { /* ignore */ }
+      }
+    } catch (e) {
+      setCreateStatus('error', e.message);
+      $cSave.disabled = false;
+    } finally {
+      off && off();
+    }
+  }
+
+  $addBtn.addEventListener('click', openCreate);
+  $cSave.addEventListener('click', saveCreate);
+  $cModal.addEventListener('click', (ev) => {
+    const t = ev.target;
+    if (t && t.dataset && t.dataset.guCreateClose) closeCreate();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !$cModal.classList.contains('hidden')) closeCreate();
+  });
 
   /* ---------- Wire ---------- */
 

@@ -93,12 +93,10 @@
   let customViews   = [];      // vistas por estado real definidas por el usuario (localStorage)
   let editingCommentId = null; // id del comentario propio en edicion, o null
 
-  // Menciones "@" en el compositor de comentarios.
-  let mentionTimer      = null;
-  let mentionUsers      = [];  // resultados del dropdown actual
-  let mentionActiveIndex = -1;
-  let mentionStart       = -1; // indice del '@' que dispara la busqueda actual, en $dCommentText
-  let mentionAccountIds  = new Map(); // displayName -> accountId, solo para menciones elegidas del autocomplete
+  // Menciones "@": compositor de "nuevo comentario" (se crea en el wire, abajo)
+  // y el del comentario en edicion (se crea al apretar "Editar").
+  let newComposer  = null;
+  let editComposer = null;
 
   /* ---------- Helpers ---------- */
 
@@ -721,9 +719,8 @@
     editingCommentId = null;
     $dAssigneeResults.classList.add('hidden');
     $dAssigneeResults.innerHTML = '';
-    hideMentionDropdown();
-    mentionAccountIds.clear();
-    renderCommentHighlight();
+    editComposer = null;
+    newComposer.reset('', []);
   }
 
   async function openDetail(issueKey) {
@@ -777,11 +774,9 @@
     $dAssigneeResults.innerHTML = '';
     $dWorklogTime.value = '';
     $dWorklogComment.value = '';
-    $dCommentText.value = '';
     editingCommentId = null;
-    hideMentionDropdown();
-    mentionAccountIds.clear();
-    renderCommentHighlight();
+    editComposer = null;
+    newComposer.reset('', []);
 
     renderComments(comments);
   }
@@ -840,11 +835,28 @@
     item.appendChild(head);
 
     if (editingCommentId === c.id) {
+      // Mismo compositor que "nuevo comentario": @ para mencionar, resaltado
+      // de las menciones reales y Ctrl+Enter para guardar.
+      const wrap = document.createElement('div');
+      wrap.className = 'jira-mention-wrap jira-comment-edit-wrap';
+      const hl = document.createElement('div');
+      hl.className = 'jira-comment-highlight';
+      hl.setAttribute('aria-hidden', 'true');
       const editArea = document.createElement('textarea');
-      editArea.className = 'jira-comment-edit-textarea';
       editArea.rows = 3;
-      editArea.value = c.body || '';
-      item.appendChild(editArea);
+      editArea.placeholder = '@ para mencionar, Ctrl+Enter para guardar';
+      const res = document.createElement('div');
+      res.className = 'jira-user-results jira-edit-mention-results hidden';
+      wrap.appendChild(hl);
+      wrap.appendChild(editArea);
+      wrap.appendChild(res);
+      item.appendChild(wrap);
+
+      const save = () => submitEditComment(c.id, editArea.value);
+      editComposer = createMentionComposer({ textarea: editArea, results: res, highlight: hl, onSubmit: save });
+      // Las menciones que ya tenia el comentario se conservan (y se ven resaltadas).
+      editComposer.reset(c.body || '', c.mentions || []);
+      setTimeout(() => { editArea.focus(); editArea.setSelectionRange(editArea.value.length, editArea.value.length); }, 0);
 
       const row = document.createElement('div');
       row.className = 'jira-comment-edit-actions';
@@ -852,12 +864,12 @@
       saveBtn.type = 'button';
       saveBtn.className = 'btn mini primary';
       saveBtn.textContent = 'Guardar';
-      saveBtn.addEventListener('click', () => submitEditComment(c.id, editArea.value));
+      saveBtn.addEventListener('click', save);
       const cancelBtn = document.createElement('button');
       cancelBtn.type = 'button';
       cancelBtn.className = 'btn mini';
       cancelBtn.textContent = 'Cancelar';
-      cancelBtn.addEventListener('click', () => { editingCommentId = null; renderComments(currentComments); });
+      cancelBtn.addEventListener('click', () => { editingCommentId = null; editComposer = null; renderComments(currentComments); });
       row.appendChild(saveBtn);
       row.appendChild(cancelBtn);
       item.appendChild(row);
@@ -879,10 +891,12 @@
     setDStatus('loading', 'Guardando comentario...');
     const off = window.api.jira.onLog(p => appendLog(p.kind, p.message, p.ts));
     try {
-      const r = await window.api.jira.editComment(currentIssue.key, commentId, body, []);
+      const mentions = editComposer ? editComposer.mentionsFor(body) : [];
+      const r = await window.api.jira.editComment(currentIssue.key, commentId, body, mentions);
       if (!r.ok) throw new Error(r.error);
       currentComments = currentComments.map(c => (c.id === commentId ? r.data.comment : c));
       editingCommentId = null;
+      editComposer = null;
       renderComments(currentComments);
       setDStatus('success', 'Comentario actualizado.');
     } catch (e) {
@@ -922,20 +936,12 @@
     setDStatus('loading', 'Agregando comentario...');
     const off = window.api.jira.onLog(p => appendLog(p.kind, p.message, p.ts));
     try {
-      // Solo mandamos como mencion real (nodo ADF `mention`) los nombres que
-      // el usuario efectivamente elegio del autocomplete Y que siguen presentes
-      // en el texto (si los borro, ya no corresponde etiquetar a nadie).
-      const mentions = [...mentionAccountIds]
-        .filter(([name]) => text.includes('@' + name))
-        .map(([displayName, accountId]) => ({ accountId, displayName }));
-
+      const mentions = newComposer.mentionsFor(text);
       const r = await window.api.jira.addComment(currentIssue.key, text, mentions);
       if (!r.ok) throw new Error(r.error);
       currentComments = [...currentComments, r.data.comment];
       renderComments(currentComments);
-      $dCommentText.value = '';
-      mentionAccountIds.clear();
-      renderCommentHighlight();
+      newComposer.reset('', []);
       setDStatus('success', 'Comentario agregado.');
     } catch (e) {
       setDStatus('error', e.message);
@@ -945,103 +951,7 @@
     }
   }
 
-  /* ---------- Menciones "@" en el compositor de comentarios ---------- */
-
-  // Si el caret esta pegado a un "@..." sin espacios (y ese "@" es el
-  // primer caracter del texto o esta precedido por un espacio), devuelve
-  // el query tipeado y la posicion del "@" que lo dispara.
-  function getMentionTrigger() {
-    const val = $dCommentText.value;
-    const caret = $dCommentText.selectionStart;
-    const upToCaret = val.slice(0, caret);
-    const m = /(?:^|\s)@([^\s@]*)$/.exec(upToCaret);
-    if (!m) return null;
-    return { query: m[1], start: caret - m[1].length - 1 };
-  }
-
-  function hideMentionDropdown() {
-    mentionUsers = [];
-    mentionActiveIndex = -1;
-    mentionStart = -1;
-    $dMentionResults.classList.add('hidden');
-    $dMentionResults.innerHTML = '';
-  }
-
-  function renderMentionDropdown() {
-    $dMentionResults.innerHTML = '';
-    if (!mentionUsers.length) {
-      const none = document.createElement('div');
-      none.className = 'jira-user-empty';
-      none.textContent = 'Sin usuarios para esa busqueda.';
-      $dMentionResults.appendChild(none);
-    } else {
-      mentionUsers.forEach((u, i) => {
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.className = 'jira-user-row' + (i === mentionActiveIndex ? ' active' : '');
-        row.appendChild(makeAvatar(u));
-
-        const text = document.createElement('span');
-        text.className = 'jira-user-text';
-        const name = document.createElement('span');
-        name.className = 'jira-user-name';
-        name.textContent = u.displayName || '(sin nombre)';
-        text.appendChild(name);
-        if (u.emailAddress) {
-          const email = document.createElement('span');
-          email.className = 'jira-user-email';
-          email.textContent = u.emailAddress;
-          text.appendChild(email);
-        }
-        row.appendChild(text);
-
-        // mousedown (no click) + preventDefault: evita que el textarea pierda
-        // el foco/caret antes de que leamos la seleccion actual en insertMention.
-        row.addEventListener('mousedown', (ev) => { ev.preventDefault(); insertMention(u); });
-        $dMentionResults.appendChild(row);
-      });
-    }
-    $dMentionResults.classList.remove('hidden');
-  }
-
-  async function searchMentionUsers(query, triggerStart) {
-    if (!currentIssue) return;
-    try {
-      const r = await window.api.jira.searchUsers(query, currentIssue.key);
-      if (!r.ok) throw new Error(r.error);
-      // El fetch es async: si el usuario siguio tipeando y el trigger cambio, descartamos esta respuesta.
-      if (mentionStart !== triggerStart) return;
-      mentionUsers = r.data.users || [];
-      mentionActiveIndex = mentionUsers.length ? 0 : -1;
-      renderMentionDropdown();
-    } catch (e) {
-      hideMentionDropdown();
-    }
-  }
-
-  function insertMention(user) {
-    const val = $dCommentText.value;
-    const caret = $dCommentText.selectionStart;
-    const before = val.slice(0, mentionStart);
-    const after = val.slice(caret);
-    const inserted = `@${user.displayName} `;
-    $dCommentText.value = before + inserted + after;
-    const newCaret = before.length + inserted.length;
-    $dCommentText.focus();
-    $dCommentText.setSelectionRange(newCaret, newCaret);
-    mentionAccountIds.set(user.displayName, user.accountId);
-    hideMentionDropdown();
-    renderCommentHighlight();
-  }
-
-  function onCommentInput() {
-    renderCommentHighlight();
-    const trigger = getMentionTrigger();
-    if (!trigger) { hideMentionDropdown(); return; }
-    mentionStart = trigger.start;
-    clearTimeout(mentionTimer);
-    mentionTimer = setTimeout(() => searchMentionUsers(trigger.query, trigger.start), 250);
-  }
+  /* ---------- Menciones "@" (compositor nuevo + edicion de comentarios) ---------- */
 
   function escapeHtml(s) {
     return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1050,41 +960,177 @@
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
-  // Repinta el backdrop detras del textarea (transparente) marcando con un
-  // fondo cada "@DisplayName" que corresponde a una mencion real elegida del
-  // autocomplete (mentionAccountIds) — asi se distingue de un "@algo" tipeado
-  // a mano, que queda sin resaltar.
-  function renderCommentHighlight() {
-    const text = $dCommentText.value;
-    const names = [...mentionAccountIds.keys()].sort((a, b) => b.length - a.length);
-    let html;
-    if (!names.length) {
-      html = escapeHtml(text);
-    } else {
-      const re = new RegExp(`(${names.map(n => escapeRegExpMention('@' + n)).join('|')})`, 'g');
-      html = text.split(re).filter(part => part !== '').map(part => {
-        const stripped = part[0] === '@' ? part.slice(1) : null;
-        if (stripped !== null && mentionAccountIds.has(stripped)) {
-          return `<span class="mention-tag">${escapeHtml(part)}</span>`;
-        }
-        return escapeHtml(part);
-      }).join('');
-    }
-    // Un "\n" final no genera una linea visible extra por si solo en un div;
-    // agregamos un espacio para que el backdrop mida el mismo alto que el textarea.
-    if (text.endsWith('\n')) html += ' ';
-    $dCommentHighlight.innerHTML = html;
-    $dCommentHighlight.scrollTop = $dCommentText.scrollTop;
-  }
+  // Engancha el autocomplete de "@" a un textarea. Lo usan el compositor de
+  // "nuevo comentario" y el textarea de "editar comentario", asi las dos
+  // funcionan igual: dropdown con flechas/Enter/Tab/Esc, resaltado de las
+  // menciones reales en el backdrop y envio como nodos ADF `mention`.
+  //   textarea  -> donde se escribe
+  //   results   -> contenedor del dropdown (.jira-user-results)
+  //   highlight -> backdrop detras del textarea (texto transparente encima)
+  //   onSubmit  -> Ctrl+Enter
+  function createMentionComposer({ textarea, results, highlight, onSubmit }) {
+    let timer = null;
+    let users = [];
+    let activeIndex = -1;
+    let start = -1;                 // indice del '@' que dispara la busqueda actual
+    const accountIds = new Map();   // displayName -> accountId, solo menciones elegidas del autocomplete
 
-  function onCommentKeydown(ev) {
-    if (!$dMentionResults.classList.contains('hidden') && mentionUsers.length) {
-      if (ev.key === 'ArrowDown') { ev.preventDefault(); mentionActiveIndex = (mentionActiveIndex + 1) % mentionUsers.length; renderMentionDropdown(); return; }
-      if (ev.key === 'ArrowUp') { ev.preventDefault(); mentionActiveIndex = (mentionActiveIndex - 1 + mentionUsers.length) % mentionUsers.length; renderMentionDropdown(); return; }
-      if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); insertMention(mentionUsers[mentionActiveIndex]); return; }
-      if (ev.key === 'Escape') { ev.preventDefault(); hideMentionDropdown(); return; }
+    // Si el caret esta pegado a un "@..." sin espacios (y ese "@" es el
+    // primer caracter del texto o esta precedido por un espacio), devuelve
+    // el query tipeado y la posicion del "@" que lo dispara.
+    function getTrigger() {
+      const caret = textarea.selectionStart;
+      const m = /(?:^|\s)@([^\s@]*)$/.exec(textarea.value.slice(0, caret));
+      if (!m) return null;
+      return { query: m[1], start: caret - m[1].length - 1 };
     }
-    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); submitComment(); }
+
+    function hide() {
+      clearTimeout(timer);
+      users = [];
+      activeIndex = -1;
+      start = -1;
+      results.classList.add('hidden');
+      results.innerHTML = '';
+    }
+
+    function renderDropdown() {
+      results.innerHTML = '';
+      if (!users.length) {
+        const none = document.createElement('div');
+        none.className = 'jira-user-empty';
+        none.textContent = 'Sin usuarios para esa busqueda.';
+        results.appendChild(none);
+      } else {
+        users.forEach((u, i) => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'jira-user-row' + (i === activeIndex ? ' active' : '');
+          row.appendChild(makeAvatar(u));
+
+          const text = document.createElement('span');
+          text.className = 'jira-user-text';
+          const name = document.createElement('span');
+          name.className = 'jira-user-name';
+          name.textContent = u.displayName || '(sin nombre)';
+          text.appendChild(name);
+          if (u.emailAddress) {
+            const email = document.createElement('span');
+            email.className = 'jira-user-email';
+            email.textContent = u.emailAddress;
+            text.appendChild(email);
+          }
+          row.appendChild(text);
+
+          // mousedown (no click) + preventDefault: evita que el textarea pierda
+          // el foco/caret antes de que leamos la seleccion actual en insert.
+          row.addEventListener('mousedown', (ev) => { ev.preventDefault(); insert(u); });
+          results.appendChild(row);
+        });
+      }
+      results.classList.remove('hidden');
+    }
+
+    async function search(query, triggerStart) {
+      if (!currentIssue) return;
+      try {
+        const r = await window.api.jira.searchUsers(query, currentIssue.key);
+        if (!r.ok) throw new Error(r.error);
+        // El fetch es async: si el usuario siguio tipeando y el trigger cambio, descartamos esta respuesta.
+        if (start !== triggerStart) return;
+        users = r.data.users || [];
+        activeIndex = users.length ? 0 : -1;
+        renderDropdown();
+      } catch (e) {
+        hide();
+      }
+    }
+
+    function insert(user) {
+      const val = textarea.value;
+      const caret = textarea.selectionStart;
+      const before = val.slice(0, start);
+      const after = val.slice(caret);
+      const inserted = `@${user.displayName} `;
+      textarea.value = before + inserted + after;
+      const newCaret = before.length + inserted.length;
+      textarea.focus();
+      textarea.setSelectionRange(newCaret, newCaret);
+      accountIds.set(user.displayName, user.accountId);
+      hide();
+      renderHighlight();
+    }
+
+    // Repinta el backdrop detras del textarea (transparente) marcando con un
+    // fondo cada "@DisplayName" que corresponde a una mencion real elegida del
+    // autocomplete (o que ya traia el comentario) — asi se distingue de un
+    // "@algo" tipeado a mano, que queda sin resaltar.
+    function renderHighlight() {
+      const text = textarea.value;
+      const names = [...accountIds.keys()].sort((a, b) => b.length - a.length);
+      let html;
+      if (!names.length) {
+        html = escapeHtml(text);
+      } else {
+        const re = new RegExp(`(${names.map(n => escapeRegExpMention('@' + n)).join('|')})`, 'g');
+        html = text.split(re).filter(part => part !== '').map(part => {
+          const stripped = part[0] === '@' ? part.slice(1) : null;
+          if (stripped !== null && accountIds.has(stripped)) {
+            return `<span class="mention-tag">${escapeHtml(part)}</span>`;
+          }
+          return escapeHtml(part);
+        }).join('');
+      }
+      // Un "\n" final no genera una linea visible extra por si solo en un div;
+      // agregamos un espacio para que el backdrop mida el mismo alto que el textarea.
+      if (text.endsWith('\n')) html += ' ';
+      highlight.innerHTML = html;
+      highlight.scrollTop = textarea.scrollTop;
+    }
+
+    function onInput() {
+      renderHighlight();
+      const trigger = getTrigger();
+      if (!trigger) { hide(); return; }
+      start = trigger.start;
+      clearTimeout(timer);
+      timer = setTimeout(() => search(trigger.query, trigger.start), 250);
+    }
+
+    function onKeydown(ev) {
+      if (!results.classList.contains('hidden') && users.length) {
+        if (ev.key === 'ArrowDown') { ev.preventDefault(); activeIndex = (activeIndex + 1) % users.length; renderDropdown(); return; }
+        if (ev.key === 'ArrowUp') { ev.preventDefault(); activeIndex = (activeIndex - 1 + users.length) % users.length; renderDropdown(); return; }
+        if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); insert(users[activeIndex]); return; }
+        if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); hide(); return; }
+      }
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); onSubmit && onSubmit(); }
+    }
+
+    textarea.addEventListener('input', onInput);
+    textarea.addEventListener('keydown', onKeydown);
+    textarea.addEventListener('scroll', () => { highlight.scrollTop = textarea.scrollTop; });
+    textarea.addEventListener('blur', () => { setTimeout(hide, 0); });
+
+    return {
+      hide,
+      render: renderHighlight,
+      // Reemplaza el texto y las menciones conocidas (ej. al empezar a editar).
+      reset(text, mentions) {
+        hide();
+        accountIds.clear();
+        (mentions || []).forEach(m => { if (m && m.displayName && m.accountId) accountIds.set(m.displayName, m.accountId); });
+        textarea.value = text || '';
+        renderHighlight();
+      },
+      // Solo cuentan como mencion real (nodo ADF `mention`) los nombres que
+      // siguen presentes en el texto (si los borro, ya no corresponde etiquetar).
+      mentionsFor(text) {
+        return [...accountIds]
+          .filter(([name]) => text.includes('@' + name))
+          .map(([displayName, accountId]) => ({ accountId, displayName }));
+      }
+    };
   }
 
   /* ---------- Transiciones (cambio de estado) ---------- */
@@ -1448,10 +1494,9 @@
   });
 
   $dCommentAdd.addEventListener('click', submitComment);
-  $dCommentText.addEventListener('input', onCommentInput);
-  $dCommentText.addEventListener('keydown', onCommentKeydown);
-  $dCommentText.addEventListener('scroll', () => { $dCommentHighlight.scrollTop = $dCommentText.scrollTop; });
-  $dCommentText.addEventListener('blur', () => { setTimeout(hideMentionDropdown, 0); });
+  newComposer = createMentionComposer({
+    textarea: $dCommentText, results: $dMentionResults, highlight: $dCommentHighlight, onSubmit: submitComment
+  });
 
   $viewListBtn.addEventListener('click', () => setViewMode('list'));
   $viewKanbanBtn.addEventListener('click', () => setViewMode('kanban'));

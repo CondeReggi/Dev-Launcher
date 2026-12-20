@@ -24,6 +24,10 @@
  *                 o folderPath si no hay .sln. Util en monorepos (consola en la raiz).
  *   commands      array of { label, command, description? } - shown in the detail panel with a Copy button
  *   warning       optional string - rendered as a highlighted warning box in the detail panel
+ *   repos         sistema multi-repo (ej. frontend + backend en repos separados): array de
+ *                 { id, label, ...cualquier campo de proyecto }. Una sola card con selector de
+ *                 repo en el detalle; cada repo es un proyecto completo con id `<padre>:<repo>`
+ *                 (ver utils/projectsConfig.js). Los campos del repo pisan los del padre.
  *   emulator      ver services/emulatorService.js - boton "Iniciar emulador" (mobile)
  *   apkBuild      ver services/apkBuildService.js - boton "Generar APK" (mobile, MAUI):
  *                 { projectDir, csprojPath, targetFramework?, configuration?,

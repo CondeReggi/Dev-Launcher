@@ -22,7 +22,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: 'Dev Launcher',
-    backgroundColor: '#0f172a',
+    backgroundColor: '#08090C',
     icon: ICON_PATH,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

@@ -17,6 +17,7 @@ const plexoCards = require('../services/plexoCardsService');
 const plexoRefund = require('../services/plexoRefundService');
 const jira = require('../services/jiraService');
 const outlook = require('../services/outlookMailService');
+const tupase = require('../services/tupaseService');
 const factura = require('../services/facturaService');
 const elevation = require('../utils/elevation');
 const configService = require('../services/configService');
@@ -32,6 +33,7 @@ const gastosStats = require('../services/gastosStatsService');
 const reportes = require('../services/reportesRecurrentesService');
 const calistenia = require('../services/calisteniaService');
 const hostsFile = require('../services/hostsFileService');
+const diskCleanup = require('../services/diskCleanupService');
 const logger = require('../utils/logger');
 
 const ok   = (data) => ({ ok: true, data });
@@ -270,6 +272,32 @@ function register() {
     }
   });
 
+  ipcMain.handle('graphUsers:create', async (evt, opts) => {
+    const send = (kind, message) => {
+      try { evt.sender.send('graphUsers:log', { kind, message, ts: Date.now() }); }
+      catch (_) { /* ignore */ }
+    };
+    try {
+      return ok(await graphUsers.createUser(opts || {}, send));
+    } catch (e) {
+      send('error', e.message || String(e));
+      return fail(e);
+    }
+  });
+
+  ipcMain.handle('graphUsers:addDocumentLogin', async (evt, opts) => {
+    const send = (kind, message) => {
+      try { evt.sender.send('graphUsers:log', { kind, message, ts: Date.now() }); }
+      catch (_) { /* ignore */ }
+    };
+    try {
+      return ok(await graphUsers.addDocumentLogin(opts || {}, send));
+    } catch (e) {
+      send('error', e.message || String(e));
+      return fail(e);
+    }
+  });
+
   /* ============= Admin / elevacion (UAC) ============= */
 
   ipcMain.handle('admin:status', async () => {
@@ -384,9 +412,21 @@ function register() {
     catch (e) { send('error', e.message || String(e)); return fail(e); }
   });
 
-  ipcMain.handle('factura:getPedido', async (evt, pedidoId) => {
+  ipcMain.handle('factura:getPedido', async (evt, pedidoId, overrides) => {
     const send = facturaLog(evt);
-    try { return ok(await factura.getPedido(pedidoId, send)); }
+    try { return ok(await factura.getPedido(pedidoId, send, overrides)); }
+    catch (e) { send('error', e.message || String(e)); return fail(e); }
+  });
+
+  // Recalculo puro (sin DB) con los datos base que ya tiene la vista + overrides manuales.
+  ipcMain.handle('factura:recalc', async (_evt, base, overrides) => {
+    try { return ok(factura.recalc(base, overrides)); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('factura:clientes', async (evt) => {
+    const send = facturaLog(evt);
+    try { return ok(await factura.listClientes(send)); }
     catch (e) { send('error', e.message || String(e)); return fail(e); }
   });
 
@@ -407,6 +447,7 @@ function register() {
           totalFinal: result.totals.totalFinal,
           itemCount: result.items.length,
           hasEstadoUpdate: !!result.updateEstadoPedido,
+          changes: result.changes || [],
           sql: factura.formatFullSql(result)
         });
       } catch (_) { /* ignore */ }
@@ -665,6 +706,51 @@ function register() {
     const send = outlookLog(evt);
     try { return ok(await outlook.fetchCodes(opts || {}, send)); }
     catch (e) { send('error', e.message || String(e)); return fail(e); }
+  });
+
+  /* ============= TuPase backoffice ("Asignar mis cupos") ============= */
+
+  const tupaseLog = (evt) => (kind, message) => {
+    try { evt.sender.send('tupase:log', { kind, message, ts: Date.now() }); }
+    catch (_) { /* ignore */ }
+  };
+  const tupaseStep = (evt) => (id, state, detail) => {
+    try { evt.sender.send('tupase:step', { id, state, detail: detail || '' }); }
+    catch (_) { /* ignore */ }
+  };
+
+  ipcMain.handle('tupase:prepare', async (evt, opts) => {
+    const send = tupaseLog(evt);
+    try { return ok(await tupase.prepare(opts || {}, send, tupaseStep(evt))); }
+    catch (e) { send('error', e.message || String(e)); return fail(e); }
+  });
+
+  ipcMain.handle('tupase:confirm', async (evt, item) => {
+    const send = tupaseLog(evt);
+    try { return ok(await tupase.confirm(item || {}, send)); }
+    catch (e) { send('error', e.message || String(e)); return fail(e); }
+  });
+
+  ipcMain.handle('tupase:verify', async (evt, documento) => {
+    const send = tupaseLog(evt);
+    try { return ok(await tupase.verify(documento, send)); }
+    catch (e) { send('error', e.message || String(e)); return fail(e); }
+  });
+
+  ipcMain.handle('tupase:status', async () => {
+    try { return ok(tupase.getStatus()); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('tupase:connect', async (evt, opts) => {
+    const send = tupaseLog(evt);
+    try { return ok(await tupase.connect(opts || {}, send, tupaseStep(evt))); }
+    catch (e) { send('error', e.message || String(e)); return fail(e); }
+  });
+
+  ipcMain.handle('tupase:signOut', async (_evt, opts) => {
+    try { return ok(tupase.signOut(opts || {})); }
+    catch (e) { return fail(e); }
   });
 
   /* ============= Video converter (mp4 -> webm) ============= */
@@ -1111,6 +1197,100 @@ function register() {
     catch (e) { return fail(e); }
   });
 
+  /* ============= Limpieza de disco (ranking por peso + basura -> Papelera) ============= */
+
+  ipcMain.handle('diskClean:get', async () => {
+    try { return ok(diskCleanup.getState()); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:scan', async (evt, opts) => {
+    const send = (p) => {
+      try { evt.sender.send('diskClean:progress', p); }
+      catch (_) { /* ignore */ }
+    };
+    try { return ok(await diskCleanup.scan(opts || {}, send)); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:cancel', async () => {
+    try { return ok({ cancelled: diskCleanup.cancel() }); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:setSettings', async (_evt, patch) => {
+    try { return ok(diskCleanup.setSettings(patch || {})); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:trash', async (evt, paths, opts) => {
+    const send = (p) => {
+      try { evt.sender.send('diskClean:trashProgress', p); }
+      catch (_) { /* ignore */ }
+    };
+    // opts.permanent = true -> borrado definitivo (sin Papelera). Lo confirma el renderer.
+    try { return ok(await diskCleanup.trash(paths || [], send, { permanent: !!(opts && opts.permanent) })); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:listFolder', async (evt, p) => {
+    const send = (prog) => {
+      try { evt.sender.send('diskClean:listProgress', prog); }
+      catch (_) { /* ignore */ }
+    };
+    try { return ok(await diskCleanup.listFolder(p, send)); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:listRecycleBins', async (_evt, opts) => {
+    try { return ok(await diskCleanup.listRecycleBins({ elevate: !!(opts && opts.elevate) })); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:emptyRecycleBins', async (_evt, sids) => {
+    try { return ok(await diskCleanup.emptyRecycleBins(sids || [])); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:whoLocks', async (_evt, paths) => {
+    try { return ok(await diskCleanup.whoLocks(paths || [])); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:cancelTrash', async () => {
+    try { return ok({ cancelled: diskCleanup.cancelTrash() }); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:emptyRecycleBin', async () => {
+    try { return ok(await diskCleanup.emptyRecycleBin()); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:addExclusion', async (_evt, p) => {
+    try { return ok(diskCleanup.addExclusion(p)); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:removeExclusion', async (_evt, p) => {
+    try { return ok(diskCleanup.removeExclusion(p)); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:clearHistory', async () => {
+    try { return ok(diskCleanup.clearHistory()); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('diskClean:pickFolder', async (evt) => {
+    try {
+      const win = BrowserWindow.fromWebContents(evt.sender);
+      const r = await dialog.showOpenDialog(win, { title: 'Carpeta a escanear', properties: ['openDirectory'] });
+      if (r.canceled || !r.filePaths.length) return ok(null);
+      return ok(r.filePaths[0]);
+    } catch (e) { return fail(e); }
+  });
+
   /* ============= Mis Gastos (gastos fijos mensuales, "Deudas mias") ============= */
 
   ipcMain.handle('misgastos:get', async () => {
@@ -1243,6 +1423,57 @@ function register() {
   ipcMain.handle('cali:setSuggestionDecision', async (_evt, key, decision) => {
     try { return ok(calistenia.setSuggestionDecision(key, decision)); }
     catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('cali:duplicateExercise', async (_evt, id) => {
+    try { return ok(calistenia.duplicateExercise(id)); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('cali:setRoutineArchived', async (_evt, id, archived) => {
+    try { return ok(calistenia.setRoutineArchived(id, archived)); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('cali:saveLibraryBlock', async (_evt, input) => {
+    try { return ok(calistenia.saveLibraryBlock(input || {})); }
+    catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('cali:removeLibraryBlock', async (_evt, id) => {
+    try { return ok(calistenia.removeLibraryBlock(id)); }
+    catch (e) { return fail(e); }
+  });
+
+  // Export / import de rutinas (JSON). El handler maneja los dialogos.
+  ipcMain.handle('cali:exportRoutines', async (evt, ids) => {
+    try {
+      const win = BrowserWindow.fromWebContents(evt.sender);
+      let defDir; try { defDir = app.getPath('desktop'); } catch (_) { /* ignore */ }
+      const fileName = `Rutinas calistenia - ${new Date().toISOString().slice(0, 10)}.json`;
+      const r = await dialog.showSaveDialog(win, {
+        title: 'Exportar rutinas',
+        defaultPath: defDir ? path.join(defDir, fileName) : fileName,
+        filters: [{ name: 'Rutinas (JSON)', extensions: ['json'] }]
+      });
+      if (r.canceled || !r.filePath) return ok(null);
+      return ok(calistenia.exportRoutines(ids, r.filePath));
+    } catch (e) { return fail(e); }
+  });
+
+  ipcMain.handle('cali:importRoutines', async (evt) => {
+    try {
+      const win = BrowserWindow.fromWebContents(evt.sender);
+      let defDir; try { defDir = app.getPath('downloads'); } catch (_) { /* ignore */ }
+      const r = await dialog.showOpenDialog(win, {
+        title: 'Importar rutinas',
+        defaultPath: defDir,
+        properties: ['openFile'],
+        filters: [{ name: 'Rutinas (JSON)', extensions: ['json'] }]
+      });
+      if (r.canceled || !r.filePaths || !r.filePaths[0]) return ok(null);
+      return ok(calistenia.importRoutines(r.filePaths[0]));
+    } catch (e) { return fail(e); }
   });
 
   /* ============= Hosts (C:\Windows\System32\drivers\etc\hosts) ============= */

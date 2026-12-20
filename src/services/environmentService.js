@@ -5,7 +5,7 @@ const net = require('net');
 const path = require('path');
 const { spawn, execSync, execFileSync } = require('child_process');
 const { shell } = require('electron');
-const projects = require('../utils/localConfig').loadConfig('projects');
+const { findProject } = require('../utils/projectsConfig');
 const logger = require('../utils/logger');
 
 // Ambiente activo (uno a la vez). Cada entry de `procs` describe una terminal:
@@ -14,7 +14,7 @@ const logger = require('../utils/logger');
 let current = null;
 
 function getProject(id) {
-  return projects.find(p => p.id === id);
+  return findProject(id);
 }
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));

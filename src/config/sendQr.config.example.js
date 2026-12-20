@@ -114,6 +114,8 @@ module.exports = {
 
   // Azure AD Graph (Usuarios B2C) - client_credentials -> Microsoft Graph.
   // extensionAppId = AppId (sin guiones) de la app que define las directory extensions.
+  // identityIssuer = dominio de las identities para el alta (ej. <tenant>.onmicrosoft.com);
+  // si queda vacio se deduce de los usuarios existentes.
   graphUsers: {
     defaultEnv: 'Testing',
     Testing: {
@@ -121,14 +123,16 @@ module.exports = {
       clientId: '',
       clientSecret: '',
       scope: 'https://graph.microsoft.com/.default',
-      extensionAppId: ''
+      extensionAppId: '',
+      identityIssuer: ''
     },
     Produccion: {
       tenantId: '',
       clientId: '',
       clientSecret: '',
       scope: 'https://graph.microsoft.com/.default',
-      extensionAppId: ''
+      extensionAppId: '',
+      identityIssuer: ''
     }
   },
 
@@ -142,10 +146,15 @@ module.exports = {
 
   // Outlook (correos -> codigos) - Device Code Flow, public client (sin secreto).
   outlook: {
+    provider: 'outlook',     // 'outlook' (Graph, Device Code) o 'gmail' (IMAP + contrasena de aplicacion)
+    gmailUser: '',           // solo provider 'gmail': direccion de Gmail
+    gmailAppPassword: '',    // solo provider 'gmail': https://myaccount.google.com/apppasswords
     clientId: '',            // Application (client) ID de la app registrada en Entra ID
     tenantId: 'common',      // Directory (tenant) ID, o 'common'
     senderTuPase: '',        // remitente a filtrar
     codePattern: '(?:c[oó]digo|code|pin)[^A-Za-z0-9]{0,12}([A-Za-z0-9][A-Za-z0-9-]{2,15})',
+    // fecha/hora de la clase ("Fecha/Hora de comienzo de la actividad: 30-octubre-2026 18:30")
+    datePattern: 'comienzo de la actividad:\\s*(\\d{1,2}-[A-Za-zñÑ]+-\\d{4}\\s+\\d{1,2}:\\d{2})',
     scopes: 'Mail.Read offline_access User.Read',
     maxEmails: 200
   },

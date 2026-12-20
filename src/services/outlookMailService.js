@@ -29,16 +29,23 @@ const { app, safeStorage } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const configService = require('./configService');
+const gmail = require('./gmailImapService');
 
 /* ---------------- Config ---------------- */
 
+// `provider: 'gmail'` cambia el origen de los correos a Gmail via IMAP (ver
+// gmailImapService); la extraccion de codigos y la UI son las mismas.
 function getConfig() {
   const cfg = (configService.getEffective() || {}).outlook || {};
   return {
+    provider:     String(cfg.provider || '').trim().toLowerCase() === 'gmail' ? 'gmail' : 'outlook',
+    gmailUser:        String(cfg.gmailUser || '').trim(),
+    gmailAppPassword: String(cfg.gmailAppPassword || '').trim(),
     clientId:     String(cfg.clientId || '').trim(),
     tenantId:     String(cfg.tenantId || '').trim() || 'common',
     senderTuPase: String(cfg.senderTuPase || '').trim(),
     codePattern:  String(cfg.codePattern || '').trim() || DEFAULT_CODE_PATTERN,
+    datePattern:  String(cfg.datePattern || '').trim() || DEFAULT_DATE_PATTERN,
     scopes:       String(cfg.scopes || '').trim() || DEFAULT_SCOPES,
     maxEmails:    Number(cfg.maxEmails) > 0 ? Number(cfg.maxEmails) : 200
   };
@@ -49,6 +56,10 @@ const DEFAULT_SCOPES = 'Mail.Read offline_access User.Read';
 // "PIN 9921"). El grupo 1 es el codigo. Editable en Configuracion -> tab "Outlook".
 const DEFAULT_CODE_PATTERN = '(?:c[oó]digo|code|pin)[^A-Za-z0-9]{0,12}([A-Za-z0-9][A-Za-z0-9-]{2,15})';
 
+// Fecha/hora de la clase en los correos de TuPase: "Fecha/Hora de comienzo de la
+// actividad: 30-octubre-2026 18:30". Grupo 1 = "30-octubre-2026 18:30".
+const DEFAULT_DATE_PATTERN = String.raw`comienzo de la actividad:\s*(\d{1,2}-[A-Za-zñÑ]+-\d{4}\s+\d{1,2}:\d{2})`;
+
 function authorityFor(cfg) {
   return `https://login.microsoftonline.com/${encodeURIComponent(cfg.tenantId || 'common')}`;
 }
@@ -56,15 +67,19 @@ function authorityFor(cfg) {
 // Lo que puede ver el renderer (el clientId de un public client no es secreto).
 function getPublicConfig() {
   const c = getConfig();
+  const isGmail = c.provider === 'gmail';
   return {
+    provider:     c.provider,
+    gmailUser:    c.gmailUser,   // la contrasena de aplicacion nunca sale del main
     clientId:     c.clientId,
     hasClientId:  Boolean(c.clientId),
     tenantId:     c.tenantId,
     senderTuPase: c.senderTuPase,
     codePattern:  c.codePattern,
+    datePattern:  c.datePattern,
     scopes:       c.scopes,
     maxEmails:    c.maxEmails,
-    configured:   Boolean(c.clientId)
+    configured:   isGmail ? Boolean(c.gmailUser && c.gmailAppPassword) : Boolean(c.clientId)
   };
 }
 
@@ -128,6 +143,11 @@ async function startAuth(_opts, log) {
   ensureLoaded();
   if (authInFlight) throw new Error('Ya hay un login en curso. Completa el codigo pendiente o espera.');
   const cfg = getConfig();
+  // Gmail no tiene login interactivo: "Conectar" solo prueba las credenciales IMAP.
+  if (cfg.provider === 'gmail') {
+    const r = await gmail.testLogin(cfg.gmailUser, cfg.gmailAppPassword, log);
+    return { connected: true, account: r.account };
+  }
   if (!cfg.clientId) {
     throw new Error('Falta el clientId de Azure. Configuralo en Configuracion -> tab "Outlook".');
   }
@@ -271,10 +291,15 @@ function signOut() {
 
 function getStatus() {
   ensureLoaded();
+  const pub = getPublicConfig();
+  // Gmail no guarda sesion: con credenciales cargadas ya se puede buscar.
+  if (pub.provider === 'gmail') {
+    return { connected: pub.configured, account: pub.gmailUser || null, ...pub };
+  }
   return {
     connected: Boolean((session.accessToken && session.expiresAt > Date.now()) || session.refreshToken),
     account: session.account,
-    ...getPublicConfig()
+    ...pub
   };
 }
 
@@ -354,6 +379,39 @@ function extractCodes(text, pattern) {
   return out;
 }
 
+const UY_UTC_OFFSET_HOURS = -3;
+
+const MONTHS_ES = {
+  enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8,
+  septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12
+};
+
+// Fecha/hora de la actividad segun `datePattern` (grupo 1 si existe). Devuelve el
+// texto tal cual aparece y, si tiene forma "30-octubre-2026 18:30", su ISO local
+// para ordenar. Null si el correo no la trae.
+function extractActivityDate(text, pattern) {
+  let re;
+  try { re = new RegExp(pattern, 'i'); }
+  catch (e) { throw new Error(`Patron de fecha invalido (regex): ${e.message}`); }
+  const m = re.exec(text);
+  if (!m) return null;
+  const raw = String(m[1] !== undefined ? m[1] : m[0]).trim().replace(/\s+/g, ' ');
+  let iso = null;
+  let utc = null;
+  const p = /^(\d{1,2})-([A-Za-zñÑ]+)-(\d{4})\s+(\d{1,2}):(\d{2})$/.exec(raw);
+  const month = p && MONTHS_ES[p[2].toLowerCase()];
+  if (month) {
+    const d = new Date(Number(p[3]), month - 1, Number(p[1]), Number(p[4]), Number(p[5]));
+    if (!isNaN(d.getTime())) iso = d.toISOString();
+    // Instante real: la hora del correo es de Montevideo (UTC-3 fijo, sin horario
+    // de verano), independiente del huso de la PC. Se usa para cruzar con las
+    // reservas de TuPase, que vienen en UTC ("12-octubre 21:30" -> "13T00:30Z").
+    const u = new Date(Date.UTC(Number(p[3]), month - 1, Number(p[1]), Number(p[4]) - UY_UTC_OFFSET_HOURS, Number(p[5])));
+    if (!isNaN(u.getTime())) utc = u.toISOString();
+  }
+  return { raw, iso, utc };
+}
+
 function toIsoStart(v) {
   let d;
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) d = new Date(`${v}T00:00:00`);
@@ -364,18 +422,8 @@ function toIsoStart(v) {
 
 /* ---------------- Fetch de correos + codigos ---------------- */
 
-async function fetchCodes(opts, log) {
-  const cfg = getConfig();
-  if (!cfg.clientId) throw new Error('Falta el clientId de Azure. Configuralo en Configuracion -> tab "Outlook".');
-
-  const sender = String((opts && opts.sender) || cfg.senderTuPase || '').trim();
-  if (!sender) {
-    throw new Error('Falta el remitente de TuPase. Configuralo en Configuracion -> tab "Outlook" o en el campo Remitente.');
-  }
-  if (!opts || !opts.sinceDate) throw new Error('Indica la fecha desde la cual buscar.');
-  const sinceIso = toIsoStart(opts.sinceDate);
-  const pattern = String((opts && opts.codePattern) || cfg.codePattern).trim() || DEFAULT_CODE_PATTERN;
-
+// Correos de Graph normalizados al shape comun { id, subject, receivedDateTime, from, html, text, webLink }.
+async function fetchGraphMessages(cfg, sender, sinceIso, log) {
   let token = await getAccessToken(log);
 
   const filter = `receivedDateTime ge ${sinceIso} and from/emailAddress/address eq '${sender.replace(/'/g, "''")}'`;
@@ -403,21 +451,60 @@ async function fetchCodes(opts, log) {
     log && log('info', `Correos acumulados: ${messages.length}...`);
   }
 
+  return messages.map((msg) => {
+    const bodyRaw = msg.body && msg.body.content ? msg.body.content : '';
+    const isHtml = msg.body && /html/i.test(msg.body.contentType || '');
+    return {
+      id: msg.id,
+      subject: msg.subject || '',
+      receivedDateTime: msg.receivedDateTime,
+      from: (msg.from && msg.from.emailAddress && msg.from.emailAddress.address) || '',
+      html: isHtml ? bodyRaw : '',
+      text: isHtml ? '' : bodyRaw,
+      webLink: msg.webLink || ''
+    };
+  });
+}
+
+async function fetchCodes(opts, log) {
+  const cfg = getConfig();
+  const isGmail = cfg.provider === 'gmail';
+  if (!isGmail && !cfg.clientId) throw new Error('Falta el clientId de Azure. Configuralo en Configuracion -> tab "Outlook".');
+
+  const sender = String((opts && opts.sender) || cfg.senderTuPase || '').trim();
+  if (!sender) {
+    throw new Error('Falta el remitente de TuPase. Configuralo en Configuracion -> tab "Outlook" o en el campo Remitente.');
+  }
+  if (!opts || !opts.sinceDate) throw new Error('Indica la fecha desde la cual buscar.');
+  const sinceIso = toIsoStart(opts.sinceDate);
+  const pattern = String((opts && opts.codePattern) || cfg.codePattern).trim() || DEFAULT_CODE_PATTERN;
+
+  const messages = isGmail
+    ? await gmail.fetchMessages({
+      user: cfg.gmailUser, appPassword: cfg.gmailAppPassword,
+      sender, since: new Date(sinceIso), max: cfg.maxEmails
+    }, log)
+    : await fetchGraphMessages(cfg, sender, sinceIso, log);
+
   // Orden cronologico descendente (mas nuevo primero), client-side.
   messages.sort((a, b) => new Date(b.receivedDateTime) - new Date(a.receivedDateTime));
 
   const results = [];
   let emailsSinCodigo = 0;
   for (const msg of messages) {
-    const bodyRaw = msg.body && msg.body.content ? msg.body.content : '';
-    const isHtml = msg.body && /html/i.test(msg.body.contentType || '');
-    const text = `${isHtml ? htmlToText(bodyRaw) : bodyRaw}\n${msg.subject || ''}`;
+    const text = `${msg.html ? htmlToText(msg.html) : msg.text}\n${msg.subject || ''}`;
     const codes = extractCodes(text, pattern);
-    const from = (msg.from && msg.from.emailAddress && msg.from.emailAddress.address) || '';
+    const from = msg.from;
     if (!codes.length) { emailsSinCodigo++; continue; }
+    const actividad = extractActivityDate(text, cfg.datePattern);
     for (const code of codes) {
       results.push({
         codigo: code,
+        fechaActividad: actividad ? actividad.raw : '',
+        fechaActividadIso: actividad ? actividad.iso : null,
+        fechaActividadUtc: actividad ? actividad.utc : null,
+        // Recorte del cuerpo: lo usa "Asignar mis cupos" para desempatar por nombre de actividad.
+        texto: text.replace(/\s+/g, ' ').slice(0, 1500),
         fecha: msg.receivedDateTime,
         asunto: msg.subject || '(sin asunto)',
         remitente: from,
@@ -427,12 +514,18 @@ async function fetchCodes(opts, log) {
     }
   }
 
+  // Si los correos traen la fecha de la clase, se ordena por esa (mas nueva primero):
+  // los reenvios en bloque llegan todos juntos y la fecha del correo no sirve.
+  if (results.some(r => r.fechaActividadIso)) {
+    results.sort((a, b) => String(b.fechaActividadIso || '').localeCompare(String(a.fechaActividadIso || '')));
+  }
+
   log && log('success', `Correos: ${messages.length}. Con codigo: ${messages.length - emailsSinCodigo}. Codigos extraidos: ${results.length}.`);
 
   return {
     sinceDate: sinceIso,
     sender,
-    account: session.account || null,
+    account: isGmail ? cfg.gmailUser : (session.account || null),
     totalEmails: messages.length,
     totalCodes: results.length,
     emailsSinCodigo,

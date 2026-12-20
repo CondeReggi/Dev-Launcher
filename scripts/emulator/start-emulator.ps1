@@ -57,6 +57,37 @@ function Test-DeviceOnline([string]$adbPath) {
   return [bool]($lines | Where-Object { $_ -match '^\S+\s+device(\s|$)' })
 }
 
+# Valida que el AVD este completo ANTES de lanzarlo. Si falta la carpeta .avd, su
+# config.ini o la system image (system.img), emulator.exe muere al instante (ej.
+# "FATAL | CPU Architecture 'arm' is not supported") y el wait de boot colgaria 3 min
+# para terminar en un timeout que no explica nada. Devuelve $null si esta OK.
+function Test-AvdHealthy([string]$avdName, [string]$sdkPath) {
+  $avdHome = if ($env:ANDROID_AVD_HOME) { $env:ANDROID_AVD_HOME } else { Join-Path $env:USERPROFILE '.android\avd' }
+  $ini = Join-Path $avdHome "$avdName.ini"
+  if (-not (Test-Path -LiteralPath $ini)) { return "No existe $ini." }
+  $avdDir = ((Get-Content -LiteralPath $ini) | Where-Object { $_ -like 'path=*' } | Select-Object -First 1) -replace '^path=', ''
+  if (-not $avdDir -or -not (Test-Path -LiteralPath $avdDir)) { $avdDir = Join-Path $avdHome "$avdName.avd" }
+  $cfg = Join-Path $avdDir 'config.ini'
+  if (-not (Test-Path -LiteralPath $cfg)) {
+    return "El AVD '$avdName' esta roto: falta $cfg. Recrealo desde Android Studio > Device Manager."
+  }
+  $sysdir = ((Get-Content -LiteralPath $cfg) | Where-Object { $_ -like 'image.sysdir.1=*' } | Select-Object -First 1) -replace '^image\.sysdir\.1=', ''
+  if ($sysdir) {
+    $img = Join-Path (Join-Path $sdkPath $sysdir.Trim()) 'system.img'
+    if (-not (Test-Path -LiteralPath $img)) {
+      return "Falta la system image del AVD '$avdName' ($img). Reinstalala desde Android Studio > SDK Manager > SDK Platforms (Show Package Details)."
+    }
+  }
+  return $null
+}
+
+# Lineas FATAL/ERROR/PANIC del log del emulador (para explicar por que se cerro).
+function Get-EmulatorFailure([string]$logPath) {
+  $lines = Get-Content -LiteralPath $logPath, "$logPath.err" -ErrorAction SilentlyContinue |
+    Where-Object { $_ -match 'FATAL|PANIC|ERROR' } | Select-Object -Last 3
+  return (@($lines) -join ' | ')
+}
+
 # Ubica npx.cmd por su cuenta (sin depender de que Electron pase -NodeDir). El
 # script se lee del disco en cada corrida, asi que esto siempre esta vigente aunque
 # el servicio en memoria sea viejo. npx.cmd encuentra su propio node.exe al lado,
@@ -87,6 +118,8 @@ if (-not (Test-Path $emu)) { throw "No se encontro emulator en $emu" }
 Emit-Log "Proyecto: $ProjectDir | Ambiente: $Env | AVD: $Avd"
 
 # --- 1. Hay un device/emulador online ya conectado? ---
+$emuProc = $null
+$emuLog = $null
 Emit-Progress 8 "Chequeando devices conectados..."
 if (Test-DeviceOnline $adb) {
   Emit-Progress 18 "Ya hay un device conectado, reuso."
@@ -96,6 +129,8 @@ if (Test-DeviceOnline $adb) {
   if ($avds -notcontains $Avd) {
     throw "El AVD '$Avd' no existe. Disponibles: $($avds -join ', ')"
   }
+  $avdProblem = Test-AvdHealthy $Avd $sdk
+  if ($avdProblem) { throw $avdProblem }
   # Limpieza: restos de crashes previos (crashpad_handler) dejan a adb confundido.
   $stale = Get-Process crashpad_handler -ErrorAction SilentlyContinue
   if ($stale) {
@@ -112,7 +147,9 @@ if (Test-DeviceOnline $adb) {
   #   emulador crashee al instante (solo queda crashpad_handler) y el wait cuelgue.
   # -gpu swiftshader_indirect: render por software (el de hardware crashea aca con
   #   "GPU emulation failed to initialize").
-  Start-Process -FilePath $emu -ArgumentList '-avd', $Avd, '-no-snapshot-load', '-gpu', 'swiftshader_indirect', '-no-boot-anim', '-netdelay', 'none', '-netspeed', 'full' -WindowStyle Minimized
+  # Salida del emulador a un log: si se cierra al arrancar, el motivo (FATAL ...) queda ahi.
+  $emuLog = Join-Path $env:TEMP ("devlauncher-emulator-$Avd-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+  $emuProc = Start-Process -FilePath $emu -ArgumentList '-avd', $Avd, '-no-snapshot-load', '-gpu', 'swiftshader_indirect', '-no-boot-anim', '-netdelay', 'none', '-netspeed', 'full' -WindowStyle Minimized -PassThru -RedirectStandardOutput $emuLog -RedirectStandardError "$emuLog.err"
 }
 
 # --- 2. Esperar el boot (un cold boot puede tardar ~2 min) ---
@@ -124,6 +161,13 @@ for ($i = 0; $i -lt $maxTries -and $booted -ne '1'; $i++) {
   if (Test-DeviceOnline $adb) {
     $booted = (& $adb shell getprop sys.boot_completed 2>$null)
     if ($booted) { $booted = $booted.Trim() }
+  }
+  # El emulador se cerro solo? Cortar ya con el motivo, no esperar los 3 min.
+  # (emulator.exe queda vivo mientras corre qemu-system; si murio y no hay qemu, fallo.)
+  if ($booted -ne '1' -and $emuProc -and $emuProc.HasExited -and -not (Get-Process 'qemu-system-*' -ErrorAction SilentlyContinue)) {
+    $why = Get-EmulatorFailure $emuLog
+    if (-not $why) { $why = 'sin detalle' }
+    throw "El emulador se cerro al arrancar: $why (log: $emuLog)"
   }
   if ($booted -ne '1') {
     # Recuperacion unica (~30s) si el device ni siquiera aparece: reiniciar adb.
@@ -139,7 +183,10 @@ for ($i = 0; $i -lt $maxTries -and $booted -ne '1'; $i++) {
     Start-Sleep -Seconds 3
   }
 }
-if ($booted -ne '1') { throw 'El emulador no termino de bootear a tiempo. Revisa la ventana del emulador.' }
+if ($booted -ne '1') {
+  $hint = if ($emuLog) { " Log del emulador: $emuLog" } else { '' }
+  throw "El emulador no termino de bootear a tiempo. Revisa la ventana del emulador.$hint"
+}
 Emit-Progress 80 "Emulador booteado."
 Emit-Log "Emulador listo (sys.boot_completed=1)."
 

@@ -100,11 +100,18 @@ function ensureFacturaDefaults(cfg) {
 function ensureOutlookDefaults(cfg) {
   if (!cfg.outlook || typeof cfg.outlook !== 'object') cfg.outlook = {};
   const o = cfg.outlook;
+  // provider: 'outlook' (Graph + Device Code) o 'gmail' (IMAP + contrasena de aplicacion).
+  if (o.provider !== 'gmail' && o.provider !== 'outlook') o.provider = 'outlook';
+  if (typeof o.gmailUser !== 'string') o.gmailUser = '';
+  if (typeof o.gmailAppPassword !== 'string') o.gmailAppPassword = '';
   if (typeof o.clientId !== 'string') o.clientId = '';
   if (typeof o.tenantId !== 'string' || !o.tenantId) o.tenantId = 'common';
   if (typeof o.senderTuPase !== 'string') o.senderTuPase = '';
   if (typeof o.codePattern !== 'string' || !o.codePattern) {
     o.codePattern = '(?:c[oó]digo|code|pin)[^A-Za-z0-9]{0,12}([A-Za-z0-9][A-Za-z0-9-]{2,15})';
+  }
+  if (typeof o.datePattern !== 'string' || !o.datePattern) {
+    o.datePattern = String.raw`comienzo de la actividad:\s*(\d{1,2}-[A-Za-zñÑ]+-\d{4}\s+\d{1,2}:\d{2})`;
   }
   if (typeof o.scopes !== 'string' || !o.scopes) o.scopes = 'Mail.Read offline_access User.Read';
   if (typeof o.maxEmails !== 'number') o.maxEmails = 200;

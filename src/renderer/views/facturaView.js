@@ -48,6 +48,19 @@
   const $wzCopyAll  = document.getElementById('fac-wz-copy-all');
   const $wzSaveSql  = document.getElementById('fac-wz-save-sql');
 
+  /* ---------- DOM refs: paso "Datos y calculo" ---------- */
+  const $dtCliente      = document.getElementById('fac-dt-cliente');
+  const $dtClienteFilter = document.getElementById('fac-dt-cliente-filter');
+  const $dtClienteLoad  = document.getElementById('fac-dt-cliente-load');
+  const $dtClienteOrig  = document.getElementById('fac-dt-cliente-orig');
+  const $dtDescuento    = document.getElementById('fac-dt-descuento');
+  const $dtDescuentoOrig = document.getElementById('fac-dt-descuento-orig');
+  const $dtBody         = document.getElementById('fac-dt-body');
+  const $dtFoot         = document.getElementById('fac-dt-foot');
+  const $dtSkipped      = document.getElementById('fac-dt-skipped');
+  const $dtReset        = document.getElementById('fac-dt-reset');
+  const $changesCard    = document.getElementById('fac-changes-card');
+
   /* ---------- DOM refs: historial ---------- */
   const $histBody   = document.getElementById('fac-hist-body');
   const $histCount  = document.getElementById('fac-hist-count');
@@ -70,6 +83,17 @@
   let wzRedondeo = '5';
   let wzBuilding = false;
   let lastBuildData = null; // ultimo resultado de build() (para sugerir nombre de archivo .sql)
+
+  // Datos editables del calculo. wzModel.base = datos crudos leidos de la base (los
+  // manda el backend); wzOverrides = lo que el usuario cambio a mano. El recalculo
+  // corre en el backend (factura:recalc, sin DB) para que haya UNA sola ruta de calculo.
+  const emptyOverrides = () => ({ cliente: null, descuento: null, items: {} });
+  let wzOverrides = emptyOverrides();
+  let clientesList = null;   // lista completa de clientes (lazy, al tocar "Cambiar cliente...")
+  let recalcSeq = 0;         // descarta respuestas de recalculo viejas
+  let recalcTimer = null;
+  let recalcPending = null;  // promesa del recalculo en curso
+  const openFormulas = new Set(); // itemIds con la fila de formula desplegada
 
   let historyCache = []; // ultimo historial cargado (para el "Copiar SQL" por fila)
 
@@ -215,8 +239,12 @@
       ['Fecha finalizado', escapeHtml(p.fechaFinalizadoStr || '—')]
     ];
     if (model && model.pedido) {
-      rows.push(['Cliente', `${escapeHtml(model.pedido.clienteNombre || '—')} (Id ${model.pedido.clienteId})`]);
-      rows.push(['Descuento', `${model.pedido.descuento}%`]);
+      const mp = model.pedido;
+      const cliMod = mp.clienteIdOriginal != null && mp.clienteId !== mp.clienteIdOriginal;
+      const descMod = mp.descuentoOriginal != null && mp.descuento !== mp.descuentoOriginal;
+      const tag = '<span class="fac-badge-anulado">modificado</span>';
+      rows.push(['Cliente', `${escapeHtml(mp.clienteNombre || '—')} (Id ${mp.clienteId})${cliMod ? ' ' + tag : ''}`]);
+      rows.push(['Descuento', `${mp.descuento}%${descMod ? ' ' + tag : ''}`]);
       rows.push(['Items facturables', String(model.items.length)]);
     }
     let html = rows.map(([k, v]) => `<div class="b2b-meta-row"><strong>${k}:</strong> <span>${v}</span></div>`).join('');
@@ -285,6 +313,274 @@
       </tr>`;
   }
 
+  /* ---------- Paso 1: datos de entrada editables + recalculo ---------- */
+
+  const TOTAL_STEPS = 4;
+
+  // Numero tal cual (sin forzar decimales) para precargar los inputs.
+  const plain = (v) => (v == null || Number.isNaN(Number(v)) ? '' : String(Number(v)));
+
+  function parseInput(el) {
+    const s = String(el.value || '').trim().replace(',', '.');
+    if (s === '') return null;
+    const n = Number(s);
+    return Number.isFinite(n) ? n : NaN;
+  }
+
+  function hasOverrides() {
+    return !!(wzOverrides.cliente || wzOverrides.descuento != null || Object.keys(wzOverrides.items).length);
+  }
+
+  function renderClienteSelect() {
+    const p = wzModel.pedido;
+    const currentId = p.clienteId;
+    let list;
+    if (clientesList) {
+      const q = ($dtClienteFilter.value || '').trim().toLowerCase();
+      list = clientesList.filter((c) => !q || c.id === currentId ||
+        String(c.nombre || '').toLowerCase().includes(q) || String(c.id).includes(q));
+    } else {
+      // Sin la lista cargada: solo el cliente actual (y el original si cambio).
+      list = [{ id: p.clienteIdOriginal, nombre: p.clienteNombreOriginal, descuento: p.descuentoOriginal }];
+      if (currentId !== p.clienteIdOriginal) list.push({ id: currentId, nombre: p.clienteNombre, descuento: p.descuentoCliente });
+    }
+    $dtCliente.innerHTML = list.map((c) => {
+      const orig = c.id === p.clienteIdOriginal ? ' (original del pedido)' : '';
+      return `<option value="${c.id}" ${c.id === currentId ? 'selected' : ''}>${escapeHtml(c.nombre || '—')} · Id ${c.id} · Desc ${c.descuento}%${orig}</option>`;
+    }).join('');
+    $dtCliente.classList.toggle('fac-modified', currentId !== p.clienteIdOriginal);
+    $dtClienteOrig.classList.toggle('fac-orig-mod', currentId !== p.clienteIdOriginal);
+    $dtClienteOrig.innerHTML = currentId !== p.clienteIdOriginal
+      ? `Original del pedido: <span class="mono">${escapeHtml(p.clienteNombreOriginal)} (Id ${p.clienteIdOriginal}, Desc ${p.descuentoOriginal}%)</span> — el INSERT usara ClienteId ${currentId}.`
+      : `Leido de la base: <span class="mono">Clientes.Id = ${p.clienteIdOriginal}</span>`;
+  }
+
+  function renderDescuentoInfo() {
+    const p = wzModel.pedido;
+    const mod = p.descuento !== p.descuentoOriginal;
+    $dtDescuento.classList.toggle('fac-modified', mod);
+    $dtDescuentoOrig.classList.toggle('fac-orig-mod', mod);
+    let txt = `Del cliente: <span class="mono">${p.descuentoCliente}%</span>`;
+    if (mod) txt += ` · Original del pedido: <span class="mono">${p.descuentoOriginal}%</span>`;
+    $dtDescuentoOrig.innerHTML = txt;
+  }
+
+  // Inputs: se pintan una sola vez por apertura / reset, para no perder el foco al recalcular.
+  function renderDataInputs() {
+    const p = wzModel.pedido;
+    renderClienteSelect();
+    $dtDescuento.value = plain(p.descuento);
+    $dtDescuento.classList.remove('fac-invalid');
+
+    const items = wzModel.items || [];
+    $dtBody.innerHTML = items.map((it) => {
+      const inp = (field) => `<input class="fac-input-num" type="number" step="any" data-item="${it.itemId}" data-field="${field}" value="${plain(it[field])}" />`;
+      return `
+        <tr data-row="${it.itemId}">
+          <td>${escapeHtml(it.descripcion || ('Producto ' + it.productoId))}<br><span class="fac-sub">Item ${it.itemId} · Prod ${it.productoId} · Mat ${escapeHtml(it.material)}</span></td>
+          <td class="fac-num">${inp('precio')}<div class="fac-sub" data-orig="precio"></div></td>
+          <td class="fac-num">${inp('cantidad')}<div class="fac-sub" data-orig="cantidad"></div></td>
+          <td class="fac-num">${inp('bonificacionBase')}<div class="fac-sub" data-orig="bonificacionBase"></div></td>
+          <td class="fac-num" data-c="importeAuxiliar"></td>
+          <td class="fac-num" data-c="bonificacion"></td>
+          <td class="fac-num" data-c="importeNeto"></td>
+          <td class="fac-num" data-c="iva"></td>
+          <td class="fac-num" data-c="percepcionIVA"></td>
+          <td class="fac-num" data-c="percepcionURSEA"></td>
+          <td class="fac-num" data-c="redondeo"></td>
+          <td class="fac-num" data-c="total"></td>
+          <td><button class="btn fac-formula-btn" type="button" data-formula="${it.itemId}" title="Ver el calculo con los numeros">f(x)</button></td>
+        </tr>
+        <tr class="fac-formula-row ${openFormulas.has(String(it.itemId)) ? '' : 'hidden'}" data-formula-row="${it.itemId}"><td colspan="13"></td></tr>`;
+    }).join('') || '<tr class="os-empty"><td colspan="13">El pedido no tiene items facturables.</td></tr>';
+
+    const sk = wzModel.skipped || [];
+    $dtSkipped.textContent = sk.length
+      ? `Items salteados (producto inexistente en Productos): ${sk.map((s) => `Item ${s.itemId} / Prod ${s.productoId}`).join(', ')}`
+      : '';
+  }
+
+  function formulaText(it, descuento) {
+    const n = (v) => fmt(v, 6);
+    return [
+      `Importe Aux.  = ${it.precio} x ${it.cantidad} = ${n(it.importeAuxiliar)}`,
+      `Bonificacion  = ${it.bonificacionBase} x ${descuento} / 100 x ${it.cantidad} = ${n(it.bonificacion)}`,
+      `Importe Neto  = ${n(it.importeAuxiliar)} - ${n(it.bonificacion)} = ${n(it.importeNeto)}`,
+      `IVA           = ${n(it.importeNeto)} x 0.22 = ${n(it.iva)}`,
+      `Perc. IVA     = 0.22 x (0.35 x ${n(it.bonificacion)}) = ${n(it.percepcionIVA)}`,
+      `Perc. URSEA   = 0.002 x ${n(it.bonificacion)} = ${n(it.percepcionURSEA)}`,
+      `Sin redondeo  = ${n(it.importeNeto)} + ${n(it.iva)} + ${n(it.percepcionIVA)} + ${n(it.percepcionURSEA)} = ${n(it.totalSinRedondeo)}`,
+      `Redondeo      = ${n(it.totalSinRedondeo)} - Round(${n(it.totalSinRedondeo)}) = ${n(it.redondeo)}`,
+      `Total         = ${n(it.totalSinRedondeo)} - ${n(it.redondeo)} = ${n(it.total)}`
+    ].join('\n');
+  }
+
+  // Valores calculados: se actualizan en cada recalculo sin re-pintar los inputs.
+  function renderDataComputed() {
+    const descuento = wzModel.pedido.descuento;
+    for (const it of wzModel.items || []) {
+      const $row = $dtBody.querySelector(`tr[data-row="${it.itemId}"]`);
+      if (!$row) continue;
+      ['importeAuxiliar', 'bonificacion', 'importeNeto', 'iva', 'percepcionIVA', 'percepcionURSEA', 'redondeo', 'total']
+        .forEach((k) => {
+          const $c = $row.querySelector(`[data-c="${k}"]`);
+          $c.textContent = fmt(it[k], 4);
+          $c.classList.toggle('fac-neg', it[k] < 0);
+        });
+      ['precio', 'cantidad', 'bonificacionBase'].forEach((field) => {
+        const mod = it.modified && it.modified[field];
+        const $o = $row.querySelector(`[data-orig="${field}"]`);
+        $o.textContent = mod ? `base: ${it.original[field]}` : '';
+        $o.classList.toggle('fac-orig-mod', !!mod);
+        const $in = $row.querySelector(`input[data-field="${field}"]`);
+        if ($in) $in.classList.toggle('fac-modified', !!mod);
+      });
+      const $fr = $dtBody.querySelector(`tr[data-formula-row="${it.itemId}"] td`);
+      if ($fr) $fr.textContent = formulaText(it, descuento);
+    }
+
+    const t = wzModel.totals;
+    $dtFoot.innerHTML = `
+      <tr class="fac-totrow">
+        <td>TOTALES</td><td></td><td></td><td></td>
+        <td class="fac-num">${fmt(t.totalImporteAuxiliar, 4)}</td>
+        <td class="fac-num">${fmt(t.totalBonificacion, 4)}</td>
+        <td class="fac-num">${fmt(t.totalImporteNeto, 4)}</td>
+        <td class="fac-num">${fmt(t.totalIva, 4)}</td>
+        <td class="fac-num">${fmt(t.totalPercepcionIva, 4)}</td>
+        <td class="fac-num">${fmt(t.totalPercepcionUrsea, 4)}</td>
+        <td class="fac-num ${t.totalRedondeo < 0 ? 'fac-neg' : ''}">${fmt(t.totalRedondeo, 4)}</td>
+        <td class="fac-num">${fmt(t.totalFinal, 4)}</td>
+        <td></td>
+      </tr>`;
+
+    renderDescuentoInfo();
+    renderPedidoMeta(wzPedido, wzModel);
+  }
+
+  function hasInvalidInputs() {
+    return !!$modal.querySelector('.fac-wz-step[data-step="1"] .fac-invalid');
+  }
+
+  async function runRecalc() {
+    if (!wzModel || !wzModel.base) return;
+    const seq = ++recalcSeq;
+    const p = (async () => {
+      try {
+        const r = await window.api.factura.recalc(wzModel.base, wzOverrides);
+        if (seq !== recalcSeq) return; // llego una respuesta vieja
+        if (!r.ok) throw new Error(r.error);
+        wzModel = r.data;
+        renderDataComputed();
+        if (hasOverrides()) setWzStatus('success', `Recalculado con ${wzModel.changes.length} dato(s) modificado(s). Total: ${fmt(wzModel.totals.totalFinal, 2)}`);
+        else clearWzStatus();
+      } catch (e) {
+        if (seq === recalcSeq) setWzStatus('error', e.message || String(e));
+      }
+    })();
+    recalcPending = p;
+    await p;
+    if (recalcPending === p) recalcPending = null;
+  }
+
+  function scheduleRecalc() {
+    clearTimeout(recalcTimer);
+    recalcTimer = setTimeout(runRecalc, 200);
+  }
+
+  async function flushRecalc() {
+    if (recalcTimer) { clearTimeout(recalcTimer); recalcTimer = null; await runRecalc(); }
+    if (recalcPending) await recalcPending;
+  }
+
+  function onItemInput(ev) {
+    const $in = ev.target.closest('input[data-item]');
+    if (!$in) return;
+    const itemId = String($in.dataset.item);
+    const field = $in.dataset.field;
+    const it = (wzModel.items || []).find((x) => String(x.itemId) === itemId);
+    if (!it) return;
+    const v = parseInput($in);
+    const invalid = Number.isNaN(v) || (v != null && field === 'cantidad' && v <= 0) || (v != null && field === 'precio' && v < 0);
+    $in.classList.toggle('fac-invalid', invalid);
+    if (invalid) { setWzStatus('error', `Valor invalido en ${field} (item ${itemId}).`); return; }
+
+    const entry = { ...(wzOverrides.items[itemId] || {}) };
+    if (v == null || v === it.original[field]) delete entry[field];
+    else entry[field] = v;
+    if (Object.keys(entry).length) wzOverrides.items[itemId] = entry;
+    else delete wzOverrides.items[itemId];
+    scheduleRecalc();
+  }
+
+  function onDescuentoInput() {
+    const v = parseInput($dtDescuento);
+    $dtDescuento.classList.toggle('fac-invalid', Number.isNaN(v));
+    if (Number.isNaN(v)) { setWzStatus('error', 'Descuento invalido.'); return; }
+    // Igual al del cliente elegido (o vacio) = sin override manual.
+    wzOverrides.descuento = (v == null || v === wzModel.pedido.descuentoCliente) ? null : v;
+    scheduleRecalc();
+  }
+
+  function onClienteChange() {
+    const id = Number($dtCliente.value);
+    const p = wzModel.pedido;
+    if (id === p.clienteIdOriginal) {
+      wzOverrides.cliente = null;
+    } else {
+      const c = (clientesList || []).find((x) => x.id === id);
+      if (!c) return;
+      wzOverrides.cliente = { id: c.id, nombre: c.nombre, descuento: c.descuento };
+    }
+    // Al cambiar de cliente se toma SU descuento (se descarta el override manual).
+    wzOverrides.descuento = null;
+    const c = id === p.clienteIdOriginal
+      ? { descuento: p.descuentoOriginal }
+      : wzOverrides.cliente;
+    $dtDescuento.value = plain(c.descuento);
+    $dtDescuento.classList.remove('fac-invalid');
+    runRecalc().then(renderClienteSelect);
+  }
+
+  async function loadClientes() {
+    if (clientesList) return;
+    $dtClienteLoad.disabled = true;
+    $dtClienteLoad.textContent = 'Cargando...';
+    const off = window.api.factura.onLog((p) => appendLog(p.kind, p.message, p.ts));
+    try {
+      const r = await window.api.factura.clientes();
+      if (!r.ok) throw new Error(r.error);
+      clientesList = r.data || [];
+      $dtClienteFilter.classList.remove('hidden');
+      $dtClienteLoad.classList.add('hidden');
+      renderClienteSelect();
+      $dtClienteFilter.focus();
+    } catch (e) {
+      setWzStatus('error', e.message || String(e));
+      $dtClienteLoad.textContent = 'Cambiar cliente...';
+    } finally {
+      off && off();
+      $dtClienteLoad.disabled = false;
+    }
+  }
+
+  function resetOverrides() {
+    wzOverrides = emptyOverrides();
+    if (!wzModel || !wzModel.base) return;
+    runRecalc().then(() => { renderDataInputs(); renderDataComputed(); });
+  }
+
+  function renderChangesCard(changes) {
+    if (!changes || !changes.length) {
+      $changesCard.classList.add('hidden');
+      $changesCard.innerHTML = '';
+      return;
+    }
+    $changesCard.classList.remove('hidden');
+    $changesCard.innerHTML = `<strong>Calculado con datos modificados a mano</strong> (solo afectan al calculo / SQL generado; no se guardan en Productos, Clientes ni ItemPedidos.Cantidad):
+      <ul>${changes.map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ul>`;
+  }
+
   function setStep(n) {
     wzStep = n;
     $stepPanes.forEach((el) => el.classList.toggle('hidden', Number(el.dataset.step) !== n));
@@ -293,13 +589,13 @@
       el.classList.toggle('active', s === n);
       el.classList.toggle('done', s < n);
     });
-    $progress.style.width = `${(n / 3) * 100}%`;
+    $progress.style.width = `${(n / TOTAL_STEPS) * 100}%`;
 
     $wzBack.classList.toggle('hidden', n === 1);
-    $wzNext.classList.toggle('hidden', n === 3);
-    $wzCopyAll.classList.toggle('hidden', n !== 3);
-    if ($wzSaveSql) $wzSaveSql.classList.toggle('hidden', n !== 3);
-    $wzNext.textContent = n === 2 ? 'Generar scripts' : 'Siguiente';
+    $wzNext.classList.toggle('hidden', n === TOTAL_STEPS);
+    $wzCopyAll.classList.toggle('hidden', n !== TOTAL_STEPS);
+    if ($wzSaveSql) $wzSaveSql.classList.toggle('hidden', n !== TOTAL_STEPS);
+    $wzNext.textContent = n === TOTAL_STEPS - 1 ? 'Generar scripts' : 'Siguiente';
   }
 
   function setNextEnabled(on) { $wzNext.disabled = !on; }
@@ -311,6 +607,21 @@
     wzRedondeo = '5';
     wzBuilding = false;
     lastBuildData = null;
+    wzOverrides = emptyOverrides();
+    clearTimeout(recalcTimer); recalcTimer = null; recalcSeq++;
+    openFormulas.clear();
+    $dtBody.innerHTML = '';
+    $dtFoot.innerHTML = '';
+    $dtSkipped.textContent = '';
+    $dtCliente.innerHTML = '';
+    $dtClienteOrig.textContent = '';
+    $dtDescuento.value = '';
+    $dtDescuentoOrig.textContent = '';
+    $dtClienteFilter.value = '';
+    $dtClienteFilter.classList.toggle('hidden', !clientesList);
+    $dtClienteLoad.classList.toggle('hidden', !!clientesList);
+    $dtClienteLoad.textContent = 'Cambiar cliente...';
+    renderChangesCard(null);
 
     // Reset UI del modal
     $wzTitle.textContent = `Generar factura — Pedido #${pedido.id}`;
@@ -337,6 +648,8 @@
       if (!r.ok) throw new Error(r.error);
       wzModel = r.data;
       renderPedidoMeta(pedido, wzModel);
+      renderDataInputs();
+      renderDataComputed();
 
       if (!wzModel.items.length) {
         setWzStatus('error', 'El pedido no tiene items facturables (Cantidad > 0 con producto valido).');
@@ -345,7 +658,6 @@
       }
       clearWzStatus();
       setNextEnabled(true);
-      $wzNumero.focus();
     } catch (e) {
       setWzStatus('error', e.message);
       setNextEnabled(false);
@@ -358,6 +670,19 @@
     if (!wzModel) return;
 
     if (wzStep === 1) {
+      await flushRecalc();
+      if (hasInvalidInputs()) {
+        setWzStatus('error', 'Hay valores invalidos en los datos (marcados en rojo). Corregilos antes de seguir.');
+        return;
+      }
+      if (!wzModel.items.length) return;
+      clearWzStatus();
+      setStep(2);
+      $wzNumero.focus();
+      return;
+    }
+
+    if (wzStep === 2) {
       const numero = $wzNumero.value.trim();
       if (!numero) {
         setWzStatus('error', 'Ingresa el numero de la factura.');
@@ -366,12 +691,13 @@
       }
       wzNumero = numero;
       clearWzStatus();
+      // totalRedondeo YA recalculado con los datos modificados del paso 1.
       renderRedondeoOptions(wzModel.totals.totalRedondeo);
-      setStep(2);
+      setStep(3);
       return;
     }
 
-    if (wzStep === 2) {
+    if (wzStep === 3) {
       if (wzBuilding) return;
       wzRedondeo = selectedRedondeo();
       wzBuilding = true;
@@ -383,6 +709,8 @@
           pedidoId: wzPedido.id,
           numeroFactura: wzNumero,
           redondeoOption: wzRedondeo,
+          // Datos modificados a mano en el paso 1 (el backend relee la base y los aplica).
+          overrides: wzOverrides,
           // Solo para mostrar en el historial local: no participa del calculo.
           direccionEntrega: wzPedido.direccionEntrega || ''
         });
@@ -391,9 +719,10 @@
         lastBuildData = d;
 
         // Fuente autoritativa: re-render de calculos desde la lectura fresca del build.
-        wzModel = { pedido: d.pedido, items: d.items, skipped: d.skipped, totals: d.totals };
+        wzModel = { pedido: d.pedido, items: d.items, skipped: d.skipped, totals: d.totals, changes: d.changes, base: d.base };
         renderPedidoMeta(wzPedido, wzModel);
         renderCalcs(wzModel);
+        renderChangesCard(d.changes);
 
         $updates.textContent = d.updates.join('\n');
         $insert.textContent = d.insertFactura;
@@ -405,7 +734,7 @@
           $estadoCard.classList.add('hidden');
         }
 
-        setStep(3);
+        setStep(4);
         setWzStatus('success', `SQL generado para la factura "${d.numeroCompleto}" (redondeo aplicado: ${String(d.redondeoAplicado)}).`);
         loadHistory();
       } catch (e) {
@@ -419,8 +748,9 @@
   }
 
   function wizardBack() {
-    if (wzStep === 2) { clearWzStatus(); setStep(1); }
-    else if (wzStep === 3) { clearWzStatus(); setStep(2); }
+    if (wzStep > 1) { clearWzStatus(); setStep(wzStep - 1); }
+    // Al volver a los datos, re-pinta desde el modelo vigente (puede venir del build).
+    if (wzStep === 1 && wzModel) { renderDataInputs(); renderDataComputed(); }
   }
 
   /* ---------- Historial de scripts generados ---------- */
@@ -523,6 +853,24 @@
       }
     });
   }
+  // Paso 1: datos editables
+  $dtBody.addEventListener('input', onItemInput);
+  $dtBody.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-formula]');
+    if (!btn) return;
+    const id = String(btn.dataset.formula);
+    const $fr = $dtBody.querySelector(`tr[data-formula-row="${id}"]`);
+    if (!$fr) return;
+    const show = $fr.classList.contains('hidden');
+    $fr.classList.toggle('hidden', !show);
+    if (show) openFormulas.add(id); else openFormulas.delete(id);
+  });
+  $dtDescuento.addEventListener('input', onDescuentoInput);
+  $dtCliente.addEventListener('change', onClienteChange);
+  $dtClienteLoad.addEventListener('click', loadClientes);
+  $dtClienteFilter.addEventListener('input', () => { if (wzModel) renderClienteSelect(); });
+  $dtReset.addEventListener('click', resetOverrides);
+
   $wzNumero.addEventListener('input', updateNumeroFull);
   $wzNumero.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); wizardNext(); } });
   document.getElementById('fac-copy-updates').addEventListener('click', (e) => copyText($updates.textContent, e.currentTarget));

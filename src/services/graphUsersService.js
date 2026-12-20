@@ -238,11 +238,239 @@ async function patchUser(opts, log) {
   return { env, id, status, updatedKeys: keys };
 }
 
+/* ---------- Alta de usuario (port de ConcentradorConvenios POST Usuarios/Create/Azure) ----------
+ *
+ * Replica AzureGraphService.CrearUsuarioAsync del concentrador, pero pegandole directo a
+ * Graph con las credenciales del ambiente (no pasa por la API del concentrador, que pide
+ * Bearer con policy CanCreateAzureUser + header apiClientSecret):
+ *   1) Arma identities: si userPrincipalName es email -> signInType emailAddress; si no ->
+ *      userName (documento) + una segunda identity emailAddress con emailContacto.
+ *   2) Valida que ninguna identity exista ya (GET users?$filter=identities/any(...)).
+ *   3) POST /v1.0/users (LocalAccount, password sin forzar cambio).
+ *   4) PATCH extensiones: Roles {"roles":[...]} (Chofer=1, Pista=2), Documento, TenantId,
+ *      TipoDocumento, Phone.
+ * Diferencia con el concentrador: NroConcesionario -> TenantId lo resolvia contra la DB
+ * (tabla Concesionarios); aca el TenantId se ingresa directo.
+ */
+
+const ROLE_TYPES = { Chofer: 1, Pista: 2 };
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+function validatePassword(pwd) {
+  if (!pwd || pwd.length < 8) return 'La contrasena debe tener al menos 8 caracteres.';
+  let n = 0;
+  if (/[a-z]/.test(pwd)) n++;
+  if (/[A-Z]/.test(pwd)) n++;
+  if (/[0-9]/.test(pwd)) n++;
+  if (/[\W_]/.test(pwd)) n++;
+  if (n < 3) return 'La contrasena debe tener al menos tres de: mayuscula, minuscula, numero o simbolo.';
+  return null;
+}
+
+// Dominio issuer de las identities (ej. appcnvtst.onmicrosoft.com). Si no esta en config,
+// se deduce de las identities de un usuario existente del tenant.
+async function resolveIssuer(cfg, token, log) {
+  if (cfg.identityIssuer) return cfg.identityIssuer;
+  const url = 'https://graph.microsoft.com/v1.0/users?$top=50&$select=identities';
+  const { body } = await graphFetch('GET', url, token, undefined, null);
+  for (const u of (body && body.value) || []) {
+    for (const i of u.identities || []) {
+      if (i.signInType !== 'userPrincipalName' && /\.onmicrosoft\.com$/i.test(i.issuer || '')) {
+        log && log('info', `identityIssuer no configurado; deducido de usuarios existentes: ${i.issuer}`);
+        return i.issuer;
+      }
+    }
+  }
+  throw new Error('No se pudo determinar el identityIssuer. Configuralo en Configuracion -> Graph Users -> <ambiente> -> identityIssuer.');
+}
+
+async function identityExists(issuerAssignedId, issuer, token) {
+  const esc = (s) => String(s).replace(/'/g, "''");
+  const filter = `identities/any(c:c/issuerAssignedId eq '${esc(issuerAssignedId)}' and c/issuer eq '${esc(issuer)}')`;
+  const url = `https://graph.microsoft.com/v1.0/users?$filter=${encodeURIComponent(filter)}&$select=id`;
+  const { body } = await graphFetch('GET', url, token, undefined, null);
+  return Array.isArray(body && body.value) && body.value.length > 0;
+}
+
+async function createUser(opts, log) {
+  const env = opts && opts.env;
+  const req = (opts && opts.user) || {};
+  if (!env) throw new Error('env requerido.');
+
+  const t = (v) => (v == null ? '' : String(v).trim());
+  const upnInput      = t(req.userPrincipalName);
+  const password      = req.password == null ? '' : String(req.password);
+  const name          = t(req.name);
+  const surname       = t(req.surname);
+  const emailContacto = t(req.emailContacto);
+  // Si el login es por documento (UPN no-email) y no mandaron Documento, el UPN ES el documento.
+  const document      = t(req.document) || (EMAIL_RE.test(t(req.userPrincipalName)) ? '' : t(req.userPrincipalName));
+  const phone         = t(req.phone);
+  const tenantId      = t(req.tenantId) || '9999';
+  const tipoDocumento = t(req.tipoDocumento);
+  const pista         = Boolean(req.pista);
+  const chofer        = req.chofer === undefined ? true : Boolean(req.chofer);
+
+  if (!upnInput) throw new Error('userPrincipalName (email o documento) es requerido.');
+  const pwdErr = validatePassword(password);
+  if (pwdErr) throw new Error(pwdErr);
+  if (tipoDocumento && !/^[1-9]$/.test(tipoDocumento)) throw new Error('El tipo de documento debe ser un numero del 1 al 9.');
+
+  const isEmail = EMAIL_RE.test(upnInput);
+  const signInType = isEmail ? 'emailAddress' : 'userName';
+  if (!isEmail && !EMAIL_RE.test(emailContacto)) {
+    throw new Error('Si el usuario no es un email (login por documento/userName), emailContacto valido es requerido.');
+  }
+
+  const cfg = getEnvCfg(env);
+  if (!cfg.extensionAppId) throw new Error(`Falta extensionAppId para "${env}" (Configuracion -> Graph Users).`);
+  const token = await getToken(env, log);
+  const issuer = await resolveIssuer(cfg, token, log);
+
+  const mailNickname = t(req.mailNickname)
+    ? t(req.mailNickname).replace(/ /g, '_').toLowerCase()
+    : (isEmail ? upnInput.split('@')[0] : 'user_' + upnInput);
+  const displayName = `${name} ${surname}`.trim();
+
+  const identities = [{ signInType, issuer, issuerAssignedId: upnInput }];
+  if (!isEmail) identities.push({ signInType: 'emailAddress', issuer, issuerAssignedId: emailContacto });
+  // Login con documento: misma identity que arma el concentrador cuando el UPN es el
+  // documento (signInType userName). Si el UPN es email y ademas viene documento, la
+  // agregamos tambien para que pueda entrar con cualquiera de los dos.
+  if (isEmail && document) identities.push({ signInType: 'userName', issuer, issuerAssignedId: document });
+
+  // 1) Unicidad de identities (mismo chequeo que ValidateUniqueIdentitiesAsync).
+  log && log('info', `Etapa ValidatingIdentities: ${identities.map(i => i.issuerAssignedId).join(', ')}`);
+  for (const i of identities) {
+    if (await identityExists(i.issuerAssignedId, i.issuer, token)) {
+      throw new Error(`Ya existe un usuario con el identificador '${i.issuerAssignedId}'.`);
+    }
+  }
+
+  // 2) POST usuario basico.
+  const payload = {
+    accountEnabled: true,
+    creationType: 'LocalAccount',
+    displayName: displayName || upnInput,
+    mailNickname,
+    identities,
+    passwordProfile: { password, forceChangePasswordNextSignIn: false }
+  };
+  if (name)    payload.givenName = name;
+  if (surname) payload.surname = surname;
+  const contactMail = emailContacto || (isEmail ? upnInput : '');
+  if (emailContacto) {
+    payload.mail = emailContacto;
+    payload.otherMails = [emailContacto];
+  }
+  if (!isEmail) payload.userPrincipalName = `${mailNickname}${upnInput}@${issuer}`;
+
+  log && log('info', `Etapa CreatingUser: POST users (signInType=${signInType}, issuer=${issuer})`);
+  let created;
+  try {
+    ({ body: created } = await graphFetch('POST', 'https://graph.microsoft.com/v1.0/users', token, payload, log));
+  } catch (e) {
+    throw new Error(`Error en etapa CreatingUser: ${e.message}`);
+  }
+  log && log('success', `Usuario creado: id=${created.id}`);
+
+  // 3) PATCH extensiones.
+  const roles = [];
+  if (pista)  roles.push({ id: ROLE_TYPES.Pista,  name: 'Pista',  permissions: [] });
+  if (chofer) roles.push({ id: ROLE_TYPES.Chofer, name: 'Chofer', permissions: [] });
+
+  const ext = (p) => extName(cfg.extensionAppId.replace(/-/g, ''), p);
+  const patch = {
+    [ext('Roles')]: JSON.stringify({ roles }),
+    [ext('TenantId')]: tenantId,
+    displayName: displayName || upnInput
+  };
+  if (document)      patch[ext('Documento')] = document;
+  if (tipoDocumento) patch[ext('TipoDocumento')] = tipoDocumento;
+  if (phone)         patch[ext('Phone')] = phone;
+
+  log && log('info', `Etapa PatchingExtensions: ${Object.keys(patch).join(', ')}`);
+  try {
+    await graphFetch('PATCH', `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(created.id)}`, token, patch, log);
+  } catch (e) {
+    // El usuario ya existe en el tenant: avisar para que se complete desde "Editar".
+    throw new Error(`Usuario creado (id=${created.id}) pero fallo PatchingExtensions: ${e.message}. Completalo desde "Editar".`);
+  }
+  log && log('success', 'Usuario creado correctamente.');
+
+  return {
+    env,
+    id: created.id,
+    displayName: created.displayName,
+    userPrincipalName: created.userPrincipalName,
+    contactMail
+  };
+}
+
+/* ---------- Asignar login con documento a un usuario existente ----------
+ * Agrega la identity { signInType: 'userName', issuer, issuerAssignedId: <documento> }.
+ * Graph reemplaza la coleccion entera de identities en el PATCH, asi que se manda la
+ * lista actual completa + la nueva. Requiere el permiso User.ManageIdentities.All.
+ */
+async function addDocumentLogin(opts, log) {
+  const env = opts && opts.env;
+  const id  = opts && opts.id;
+  const documento = opts && opts.document != null ? String(opts.document).trim() : '';
+  if (!env) throw new Error('env requerido.');
+  if (!id)  throw new Error('id requerido.');
+  if (!documento) throw new Error('Documento requerido.');
+  if (EMAIL_RE.test(documento)) throw new Error('El documento no puede ser un email.');
+
+  const cfg = getEnvCfg(env);
+  const token = await getToken(env, log);
+
+  const { body: user } = await graphFetch('GET',
+    `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(id)}?$select=id,identities`, token, undefined, log);
+  const identities = Array.isArray(user && user.identities) ? user.identities : [];
+
+  const existing = identities.find(i => i.signInType === 'userName');
+  if (existing) throw new Error(`El usuario ya tiene acceso con documento/userName: ${existing.issuerAssignedId}`);
+
+  // Issuer: el de su identity local (emailAddress); si no, el configurado/deducido.
+  const local = identities.find(i => i.signInType === 'emailAddress');
+  const issuer = (local && local.issuer) || await resolveIssuer(cfg, token, log);
+
+  if (await identityExists(documento, issuer, token)) {
+    throw new Error(`Ya existe otro usuario con el identificador '${documento}'.`);
+  }
+
+  const next = identities.map(i => ({ signInType: i.signInType, issuer: i.issuer, issuerAssignedId: i.issuerAssignedId }));
+  next.push({ signInType: 'userName', issuer, issuerAssignedId: documento });
+
+  const patch = { identities: next };
+  // Si la extension Documento esta vacia, la completamos con el mismo valor.
+  if (cfg.extensionAppId) {
+    const docKey = extName(cfg.extensionAppId.replace(/-/g, ''), 'Documento');
+    const { body: cur } = await graphFetch('GET',
+      `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(id)}?$select=id,${docKey}`, token, undefined, null);
+    if (!cur || cur[docKey] == null || cur[docKey] === '') patch[docKey] = documento;
+  }
+
+  log && log('info', `PATCH identities (+ userName=${documento}, issuer=${issuer})`);
+  try {
+    await graphFetch('PATCH', `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(id)}`, token, patch, log);
+  } catch (e) {
+    if (/403|Authorization_RequestDenied|Insufficient privileges/i.test(e.message)) {
+      throw new Error(`${e.message} — la app registrada necesita el permiso de aplicacion User.ManageIdentities.All para modificar identities.`);
+    }
+    throw e;
+  }
+  log && log('success', `Acceso con documento ${documento} asignado.`);
+  return { env, id, identities: next, updatedKeys: Object.keys(patch), patch };
+}
+
 module.exports = {
   listEnvs,
   listUsers,
   getUser,
   patchUser,
+  createUser,
+  addDocumentLogin,
   getToken,
   EXTENSION_PROPS,
   extName
